@@ -1,0 +1,673 @@
+From: ZachFB-Studios
+Subject: [PATCH] winewayland: Floating panels are xdg_popups of their owner's toplevel.
+
+0228 made a floating panel (Photoshop's and Illustrator's tabs torn out of the dock: an "OWL.Dock" no-activate
+popup owned by the app's window, with child windows) an xdg_toplevel. Wayland gives a toplevel no position, so the
+compositor placed it (Hyprland: centred on the main window) while Win32 kept the app's position. Win32 hit-testing
+(WindowFromPoint in a layer drag, an OLE drag) found the panel where it was not drawn, over the canvas: a layer drag
+stopped at an invisible strip beside the panel. The panel is now an xdg_popup of the nearest owner that is a
+toplevel, placed at its Win32 offset from it, so screen and Win32 agree on every compositor. It is not a grabbing
+popup: it stays open and takes input like any surface, is stacked above the main window and is not cut to it.
+- Placement: positioner at the Win32 offset (anchor point kept inside the parent, the rest as offset), no
+  constraint adjustment. The app moves it with xdg_popup.reposition (xdg_wm_base is bound at version 3 now; on
+  version 2 the popup is made again). A reposition is acked and committed in its configure handler, without
+  repainting the panel. A moved panel, or the panels of a moved toplevel, are placed again on their next flush.
+- Pointer: while the app moves a panel, its Win32 rect is ahead of the surface the pointer is on, so coordinates
+  are taken from where the compositor placed it (xdg_popup.configure). With a button held, the pointer is no
+  longer clamped to the window (the implicit grab keeps it with the surface even outside it): a panel dragged up by
+  its tab was held at its top edge and crept after the pointer.
+- A toplevel losing its role destroys its popups first; popup_done leaves the panel unmapped until it changes.
+---
+ dlls/winewayland.drv/wayland.c         |   5 +-
+ dlls/winewayland.drv/wayland_pointer.c |  37 ++++++--
+ dlls/winewayland.drv/wayland_surface.c | 351 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ dlls/winewayland.drv/waylanddrv.h      |  14 +++
+ dlls/winewayland.drv/window.c          |  65 +++++++++++---
+ 5 files changed, 449 insertions(+), 23 deletions(-)
+
+diff --git a/dlls/winewayland.drv/wayland.c b/dlls/winewayland.drv/wayland.c
+index 50ffc465..93340852 100644
+--- a/dlls/winewayland.drv/wayland.c
++++ b/dlls/winewayland.drv/wayland.c
+@@ -121,10 +121,11 @@ static void registry_handle_global(void *data, struct wl_registry *registry,
+     else if (strcmp(interface, "xdg_wm_base") == 0)
+     {
+         /* Bind version 2 so that compositors (e.g., sway) can properly send tiled
+-         * states, instead of falling back to (ab)using the maximized state. */
++         * states, instead of falling back to (ab)using the maximized state.
++         * Version 3 adds xdg_popup.reposition (0235: floating panels move). */
+         process_wayland.xdg_wm_base =
+             wl_registry_bind(registry, id, &xdg_wm_base_interface,
+-                             version < 2 ? version : 2);
++                             version < 3 ? version : 3);
+         xdg_wm_base_add_listener(process_wayland.xdg_wm_base, &xdg_wm_base_listener, NULL);
+     }
+     else if (strcmp(interface, "wl_shm") == 0)
+diff --git a/dlls/winewayland.drv/wayland_pointer.c b/dlls/winewayland.drv/wayland_pointer.c
+index a8104f88..a6767b0c 100644
+--- a/dlls/winewayland.drv/wayland_pointer.c
++++ b/dlls/winewayland.drv/wayland_pointer.c
+@@ -152,9 +152,15 @@ static void pointer_handle_motion_internal(wl_fixed_t sx, wl_fixed_t sy)
+     INPUT input = {0};
+     RECT *window_rect;
+     HWND hwnd;
+-    POINT screen = { wl_fixed_to_double(sx), wl_fixed_to_double(sy) };
++    POINT screen = { wl_fixed_to_double(sx), wl_fixed_to_double(sy) }, origin;
+     struct wayland_surface *surface;
+     struct wayland_win_data *data;
++    struct wayland_pointer *pointer = &process_wayland.pointer;
++    BOOL button_held;
++
++    pthread_mutex_lock(&pointer->mutex);
++    button_held = pointer->button_serial != 0;
++    pthread_mutex_unlock(&pointer->mutex);
+ 
+     if (!(hwnd = wayland_pointer_get_focused_hwnd())) return;
+     if (!(data = wayland_win_data_get(hwnd))) return;
+@@ -167,14 +173,29 @@ static void pointer_handle_motion_internal(wl_fixed_t sx, wl_fixed_t sy)
+     window_rect = &surface->window.rect;
+ 
+     screen = map_point_from_surface(surface, screen);
+-    screen.x += window_rect->left;
+-    screen.y += window_rect->top;
++    /* 0235: a floating panel is measured from where its surface is, not from its Win32 rect */
++    if (!wayland_surface_popup_origin(surface, &origin))
++    {
++        origin.x = window_rect->left;
++        origin.y = window_rect->top;
++    }
++    screen.x += origin.x;
++    screen.y += origin.y;
+     /* Sometimes, due to rounding, we may end up with pointer coordinates
+-     * slightly outside the target window, so bring them within bounds. */
+-    if (screen.x >= window_rect->right) screen.x = window_rect->right - 1;
+-    else if (screen.x < window_rect->left) screen.x = window_rect->left;
+-    if (screen.y >= window_rect->bottom) screen.y = window_rect->bottom - 1;
+-    else if (screen.y < window_rect->top) screen.y = window_rect->top;
++     * slightly outside the target window, so bring them within bounds. With a
++     * button held the pointer stays with the surface it was pressed on (the
++     * implicit grab) and is really outside it: a panel dragged by its tab at
++     * its top edge was held at that edge and crept after the pointer. */
++    if (!button_held)
++    {
++        RECT bounds = *window_rect;
++
++        OffsetRect(&bounds, origin.x - window_rect->left, origin.y - window_rect->top);
++        if (screen.x >= bounds.right) screen.x = bounds.right - 1;
++        else if (screen.x < bounds.left) screen.x = bounds.left;
++        if (screen.y >= bounds.bottom) screen.y = bounds.bottom - 1;
++        else if (screen.y < bounds.top) screen.y = bounds.top;
++    }
+ 
+     wayland_win_data_release(data);
+ 
+diff --git a/dlls/winewayland.drv/wayland_surface.c b/dlls/winewayland.drv/wayland_surface.c
+index 0aa91942..1105091f 100644
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -288,6 +288,7 @@ struct wayland_surface *wayland_surface_create(HWND hwnd)
+ 
+     surface->hwnd = hwnd;
+     surface->overlays_dirty = TRUE;   /* wl11 */
++    list_init(&surface->popup_link);   /* 0235 */
+     surface->wl_surface = wl_compositor_create_surface(process_wayland.wl_compositor);
+     if (!surface->wl_surface)
+     {
+@@ -415,6 +416,344 @@ static void wayland_surface_init_fractional_scale(struct wayland_surface *surfac
+         surface->hwnd);
+ }
+ 
++/**********************************************************************
++ *          floating panel popups (0235)
++ *
++ * A floating panel (Photoshop's and Illustrator's tabs torn out of the dock, see floating_panel_parent in
++ * window.c) is an xdg_popup of the toplevel of its owner, placed at the Win32 offset from that toplevel. Wayland
++ * gives a toplevel no position, so as a toplevel of its own (0228) the compositor placed it (Hyprland: centred on
++ * the main window) while Win32 kept the app's position: Win32 hit-testing (WindowFromPoint in a layer drag) found
++ * the panel where it was not drawn, over the canvas. A popup is drawn at its Win32 offset, so both agree. It is
++ * not a grabbing popup: it stays open, takes pointer input like any surface, and the app moves it with
++ * xdg_popup.reposition. Unlike a subsurface it is not part of the toplevel's window: it is stacked above it and
++ * not cut to its bounds.
++ */
++static struct list popup_list = LIST_INIT(popup_list);
++
++static void popup_destroy_objects(struct wayland_surface *surface)
++{
++    if (surface->xdg_popup)
++    {
++        xdg_popup_destroy(surface->xdg_popup);
++        surface->xdg_popup = NULL;
++    }
++    if (surface->xdg_surface)
++    {
++        xdg_surface_destroy(surface->xdg_surface);
++        surface->xdg_surface = NULL;
++    }
++    memset(&surface->requested, 0, sizeof(surface->requested));
++    memset(&surface->current, 0, sizeof(surface->current));
++    SetRectEmpty(&surface->popup_rect);
++    surface->popup_pos_valid = FALSE;
++
++    /* no buffer may be attached when the surface gets its xdg_surface again */
++    wl_surface_attach(surface->wl_surface, NULL, 0, 0);
++    wl_surface_commit(surface->wl_surface);
++    surface->content_width = 0;
++    surface->content_height = 0;
++}
++
++static void xdg_popup_surface_handle_configure(void *private, struct xdg_surface *xdg_surface, uint32_t serial)
++{
++    struct wayland_surface *surface;
++    struct wayland_win_data *data;
++    HWND hwnd = private;
++    BOOL expose = FALSE;
++
++    TRACE("hwnd=%p serial=%u\n", hwnd, serial);
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++    if ((surface = data->wayland_surface) && surface->role == WAYLAND_SURFACE_ROLE_POPUP &&
++        surface->xdg_surface == xdg_surface)
++    {
++        if (!surface->current.serial)
++        {
++            /* the initial configure: acked by the next flush (wayland_surface_reconfigure_popup) */
++            surface->requested.serial = serial;
++            expose = TRUE;
++        }
++        else
++        {
++            /* after a reposition: the contents are unchanged, so ack and commit here (the flush path holds
++             * win_data too) instead of repainting the whole panel for every step of a panel drag */
++            xdg_surface_ack_configure(xdg_surface, serial);
++            surface->current.serial = serial;
++            wl_surface_commit(surface->wl_surface);
++            wl_display_flush(process_wayland.wl_display);
++        }
++    }
++    wayland_win_data_release(data);
++
++    if (expose) NtUserExposeWindowSurface(hwnd, 0, NULL);
++}
++
++static const struct xdg_surface_listener xdg_popup_surface_listener =
++{
++    xdg_popup_surface_handle_configure
++};
++
++static void xdg_popup_handle_configure(void *private, struct xdg_popup *xdg_popup,
++                                       int32_t x, int32_t y, int32_t width, int32_t height)
++{
++    struct wayland_surface *surface;
++    struct wayland_win_data *data;
++    HWND hwnd = private;
++
++    TRACE("hwnd=%p %d,%d %dx%d\n", hwnd, x, y, width, height);
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++    if ((surface = data->wayland_surface) && surface->role == WAYLAND_SURFACE_ROLE_POPUP &&
++        surface->xdg_popup == xdg_popup)
++    {
++        /* applied with the ack + commit that follows (xdg_popup_surface_handle_configure) */
++        surface->popup_pos.x = x;
++        surface->popup_pos.y = y;
++        surface->popup_pos_valid = TRUE;
++    }
++    wayland_win_data_release(data);
++}
++
++static void xdg_popup_handle_popup_done(void *private, struct xdg_popup *xdg_popup)
++{
++    struct wayland_surface *surface;
++    struct wayland_win_data *data;
++    HWND hwnd = private;
++
++    TRACE("hwnd=%p\n", hwnd);
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++    if ((surface = data->wayland_surface) && surface->role == WAYLAND_SURFACE_ROLE_POPUP &&
++        surface->xdg_popup == xdg_popup)
++    {
++        /* not made again before the window changes (wayland_surface_make_popup) */
++        popup_destroy_objects(surface);
++        surface->popup_dismissed = TRUE;
++        wl_display_flush(process_wayland.wl_display);
++    }
++    wayland_win_data_release(data);
++}
++
++static void xdg_popup_handle_repositioned(void *private, struct xdg_popup *xdg_popup, uint32_t token)
++{
++    TRACE("hwnd=%p token=%u\n", private, token);
++}
++
++static const struct xdg_popup_listener xdg_popup_listener =
++{
++    xdg_popup_handle_configure,
++    xdg_popup_handle_popup_done,
++    xdg_popup_handle_repositioned,
++};
++
++/* The popup's rect in the parent's surface coordinates: its Win32 offset from the parent. */
++static RECT popup_rect_in_parent(struct wayland_surface *surface, struct wayland_surface *parent)
++{
++    RECT rect = surface->window.rect, size;
++    int width, height;
++
++    OffsetRect(&rect, -parent->window.rect.left, -parent->window.rect.top);
++    rect = map_rect_to_surface(parent, rect);
++    SetRect(&size, 0, 0, surface->window.rect.right - surface->window.rect.left,
++            surface->window.rect.bottom - surface->window.rect.top);
++    size = map_rect_to_surface(surface, size);
++    width = max(size.right, 1);
++    height = max(size.bottom, 1);
++    rect.right = rect.left + width;
++    rect.bottom = rect.top + height;
++    return rect;
++}
++
++static struct xdg_positioner *popup_positioner(struct wayland_surface *parent, const RECT *rect)
++{
++    struct xdg_positioner *positioner;
++    RECT parent_rect;
++    int ax, ay;
++
++    if (!(positioner = xdg_wm_base_create_positioner(process_wayland.xdg_wm_base))) return NULL;
++
++    /* The anchor point is kept inside the parent's window geometry and the rest goes into the offset: the
++     * panel may sit partly or wholly outside the main window. No constraint adjustment: the compositor must not
++     * slide or flip it away from the Win32 position. */
++    SetRect(&parent_rect, 0, 0, parent->window.rect.right - parent->window.rect.left,
++            parent->window.rect.bottom - parent->window.rect.top);
++    parent_rect = map_rect_to_surface(parent, parent_rect);
++    ax = min(max(rect->left, 0), max(parent_rect.right - 1, 0));
++    ay = min(max(rect->top, 0), max(parent_rect.bottom - 1, 0));
++
++    xdg_positioner_set_size(positioner, rect->right - rect->left, rect->bottom - rect->top);
++    xdg_positioner_set_anchor_rect(positioner, ax, ay, 1, 1);
++    xdg_positioner_set_anchor(positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
++    xdg_positioner_set_gravity(positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
++    xdg_positioner_set_constraint_adjustment(positioner, XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_NONE);
++    xdg_positioner_set_offset(positioner, rect->left - ax, rect->top - ay);
++    return positioner;
++}
++
++static void popup_create_objects(struct wayland_surface *surface, struct wayland_surface *parent)
++{
++    struct xdg_positioner *positioner;
++    RECT rect = popup_rect_in_parent(surface, parent);
++
++    TRACE("hwnd=%p parent=%p rect=%s\n", surface->hwnd, parent->hwnd, wine_dbgstr_rect(&rect));
++
++    if (!(surface->xdg_surface = xdg_wm_base_get_xdg_surface(process_wayland.xdg_wm_base, surface->wl_surface)))
++        goto err;
++    xdg_surface_add_listener(surface->xdg_surface, &xdg_popup_surface_listener, surface->hwnd);
++
++    if (!(positioner = popup_positioner(parent, &rect))) goto err;
++    surface->xdg_popup = xdg_surface_get_popup(surface->xdg_surface, parent->xdg_surface, positioner);
++    xdg_positioner_destroy(positioner);
++    if (!surface->xdg_popup) goto err;
++    xdg_popup_add_listener(surface->xdg_popup, &xdg_popup_listener, surface->hwnd);
++    surface->popup_rect = rect;
++
++    /* the first commit without a buffer asks for the initial configure */
++    wl_surface_commit(surface->wl_surface);
++    wl_display_flush(process_wayland.wl_display);
++    return;
++
++err:
++    ERR("Failed to make an xdg_popup for hwnd %p\n", surface->hwnd);
++    popup_destroy_objects(surface);
++}
++
++/* The popups of a toplevel lose their parent: they are made again on the next flush once it has one. */
++static void popups_lose_parent(HWND parent)
++{
++    struct wayland_surface *popup;
++
++    LIST_FOR_EACH_ENTRY(popup, &popup_list, struct wayland_surface, popup_link)
++        if (popup->popup_parent == parent && popup->xdg_surface) popup_destroy_objects(popup);
++}
++
++/**********************************************************************
++ *          wayland_surface_make_popup
++ *
++ * Gives the xdg_popup role to a plain wayland surface, on the toplevel surface parent.
++ */
++void wayland_surface_make_popup(struct wayland_surface *surface, struct wayland_surface *parent)
++{
++    assert(!surface->role || surface->role == WAYLAND_SURFACE_ROLE_POPUP);
++
++    /* the xdg_popup itself is made by the next flush (wayland_surface_reconfigure_popup), once the window
++     * config has the panel's position */
++    surface->popup_dismissed = FALSE;
++    if (surface->role == WAYLAND_SURFACE_ROLE_POPUP && surface->popup_parent == parent->hwnd) return;
++
++    wayland_surface_clear_role(surface);
++    surface->role = WAYLAND_SURFACE_ROLE_POPUP;
++    surface->popup_parent = parent->hwnd;
++    list_add_head(&popup_list, &surface->popup_link);
++
++    wayland_surface_init_fractional_scale(surface, parent->window.scale);
++}
++
++/**********************************************************************
++ *          wayland_surface_popup_origin
++ *
++ * The screen (Win32) position of a popup's surface origin where the compositor has it now: the parent's Win32
++ * position plus the offset of the last configure. While the app moves a panel, its Win32 rect is ahead of the
++ * surface the pointer is on; pointer coordinates taken against the Win32 rect overshot and the panel lagged
++ * behind the pointer. Called with win_data locked. FALSE: not placed yet, use the Win32 rect.
++ */
++BOOL wayland_surface_popup_origin(struct wayland_surface *surface, POINT *origin)
++{
++    struct wayland_win_data *parent_data;
++    BOOL ret = FALSE;
++
++    if (surface->role != WAYLAND_SURFACE_ROLE_POPUP || !surface->popup_pos_valid) return FALSE;
++    if (!(parent_data = wayland_win_data_get(surface->popup_parent))) return FALSE;
++    if (parent_data->wayland_surface)
++    {
++        *origin = map_point_from_surface(parent_data->wayland_surface, surface->popup_pos);
++        origin->x += parent_data->wayland_surface->window.rect.left;
++        origin->y += parent_data->wayland_surface->window.rect.top;
++        ret = TRUE;
++    }
++    wayland_win_data_release(parent_data);
++    return ret;
++}
++
++/**********************************************************************
++ *          wayland_surface_get_popups
++ *
++ * The windows of the popups placed on a toplevel window (called with win_data locked).
++ */
++int wayland_surface_get_popups(HWND parent, HWND *hwnds, int max)
++{
++    struct wayland_surface *popup;
++    int count = 0;
++
++    LIST_FOR_EACH_ENTRY(popup, &popup_list, struct wayland_surface, popup_link)
++        if (popup->popup_parent == parent && count < max) hwnds[count++] = popup->hwnd;
++    return count;
++}
++
++/**********************************************************************
++ *          wayland_surface_reconfigure_popup
++ *
++ * Acks the popup's configure and moves it to its Win32 offset from its parent. FALSE: not configured yet.
++ */
++static BOOL wayland_surface_reconfigure_popup(struct wayland_surface *surface)
++{
++    struct wayland_win_data *parent_data;
++    struct wayland_surface *parent;
++    struct xdg_positioner *positioner;
++    BOOL ret = FALSE, set_geometry = FALSE;
++    RECT rect;
++
++    if (!(parent_data = wayland_win_data_get(surface->popup_parent))) return FALSE;
++    if (!(parent = parent_data->wayland_surface) || !wayland_surface_is_toplevel(parent)) goto done;
++
++    if (!surface->xdg_popup)
++    {
++        if (!surface->popup_dismissed) popup_create_objects(surface, parent);
++        goto done;
++    }
++
++    if (surface->requested.serial)
++    {
++        xdg_surface_ack_configure(surface->xdg_surface, surface->requested.serial);
++        surface->current.serial = surface->requested.serial;
++        surface->requested.serial = 0;
++        set_geometry = TRUE;
++    }
++    if (!surface->current.serial) goto done;
++
++    rect = popup_rect_in_parent(surface, parent);
++    if (!EqualRect(&rect, &surface->popup_rect))
++    {
++        TRACE("hwnd=%p moves %s -> %s\n", surface->hwnd, wine_dbgstr_rect(&surface->popup_rect),
++              wine_dbgstr_rect(&rect));
++        if (xdg_popup_get_version(surface->xdg_popup) >= XDG_POPUP_REPOSITION_SINCE_VERSION)
++        {
++            if ((positioner = popup_positioner(parent, &rect)))
++            {
++                xdg_popup_reposition(surface->xdg_popup, positioner, ++surface->popup_token);
++                xdg_positioner_destroy(positioner);
++                surface->popup_rect = rect;
++                set_geometry = TRUE;
++            }
++        }
++        else
++        {
++            /* xdg_wm_base v2: no reposition, make it again at the new place */
++            popup_destroy_objects(surface);
++            popup_create_objects(surface, parent);
++            goto done;
++        }
++    }
++
++    if (set_geometry)
++        xdg_surface_set_window_geometry(surface->xdg_surface, 0, 0, rect.right - rect.left, rect.bottom - rect.top);
++    ret = TRUE;
++
++done:
++    wayland_win_data_release(parent_data);
++    return ret;
++}
++
+ /**********************************************************************
+  *          wayland_surface_make_toplevel
+  *
+@@ -530,6 +869,7 @@ void wayland_surface_clear_role(struct wayland_surface *surface)
+         break;
+ 
+     case WAYLAND_SURFACE_ROLE_TOPLEVEL:
++        popups_lose_parent(surface->hwnd);   /* 0235: before their parent goes */
+         if (surface->xdg_toplevel_icon)
+         {
+             xdg_toplevel_icon_manager_v1_set_icon(
+@@ -561,6 +901,14 @@ void wayland_surface_clear_role(struct wayland_surface *surface)
+ 
+         surface->owner_hwnd = NULL;
+         break;
++
++    case WAYLAND_SURFACE_ROLE_POPUP:
++        popup_destroy_objects(surface);
++        list_remove(&surface->popup_link);
++        list_init(&surface->popup_link);
++        surface->popup_parent = NULL;
++        surface->popup_dismissed = FALSE;
++        break;
+     }
+ 
+     memset(&surface->pending, 0, sizeof(surface->pending));
+@@ -1328,6 +1676,9 @@ BOOL wayland_surface_reconfigure(struct wayland_surface *surface)
+         if (!surface->wl_subsurface) break; /* surface role has been cleared */
+         wayland_surface_reconfigure_subsurface(surface);
+         break;
++    case WAYLAND_SURFACE_ROLE_POPUP:
++        if (!wayland_surface_reconfigure_popup(surface)) return FALSE;
++        break;
+     }
+ 
+     wayland_surface_reconfigure_size(surface, rect.right - rect.left, rect.bottom - rect.top);
+diff --git a/dlls/winewayland.drv/waylanddrv.h b/dlls/winewayland.drv/waylanddrv.h
+index dd261003..ad71e806 100644
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -87,6 +87,7 @@ enum wayland_surface_role
+     WAYLAND_SURFACE_ROLE_NONE,
+     WAYLAND_SURFACE_ROLE_TOPLEVEL,
+     WAYLAND_SURFACE_ROLE_SUBSURFACE,
++    WAYLAND_SURFACE_ROLE_POPUP,   /* 0235: a floating panel, an xdg_popup of its owner's toplevel */
+ };
+ 
+ struct wayland_keyboard
+@@ -303,6 +304,7 @@ struct wayland_surface
+             struct xdg_surface *xdg_surface;
+             struct xdg_toplevel *xdg_toplevel;
+             struct xdg_toplevel_icon_v1 *xdg_toplevel_icon;
++            struct xdg_popup *xdg_popup;   /* WAYLAND_SURFACE_ROLE_POPUP (with xdg_surface) */
+         };
+         struct
+         {
+@@ -313,6 +315,15 @@ struct wayland_surface
+     struct wp_alpha_modifier_surface_v1 *wp_alpha_modifier_surface_v1;
+     /* wl14: the xdg_toplevel that xdg_toplevel_set_parent was last sent for, and the parent it got */
+     struct xdg_toplevel *parent_set_for, *parent_toplevel;
++    /* 0235: WAYLAND_SURFACE_ROLE_POPUP: the toplevel window it is placed on, where it was last placed (in the
++     * parent's surface coordinates), and whether the compositor dismissed it */
++    HWND popup_parent;
++    RECT popup_rect;
++    uint32_t popup_token;
++    BOOL popup_dismissed;
++    POINT popup_pos;          /* where the compositor placed it (xdg_popup.configure), parent surface coordinates */
++    BOOL popup_pos_valid;
++    struct list popup_link;
+ 
+     struct wayland_surface_config pending, requested, processing, current;
+     BOOL resizing;
+@@ -366,6 +377,9 @@ void wayland_surface_destroy(struct wayland_surface *surface);
+ void wayland_surface_make_toplevel(struct wayland_surface *surface);
+ void wayland_surface_make_subsurface(struct wayland_surface *surface,
+                                      struct wayland_surface *parent);
++void wayland_surface_make_popup(struct wayland_surface *surface, struct wayland_surface *parent);
++BOOL wayland_surface_popup_origin(struct wayland_surface *surface, POINT *origin);
++int wayland_surface_get_popups(HWND parent, HWND *hwnds, int max);
+ void wayland_surface_clear_role(struct wayland_surface *surface);
+ void wayland_surface_attach_shm(struct wayland_surface *surface,
+                                 struct wayland_shm_buffer *shm_buffer,
+diff --git a/dlls/winewayland.drv/window.c b/dlls/winewayland.drv/window.c
+index 0e037304..ca66e54d 100644
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -204,7 +204,36 @@ static void wayland_surface_update_xdg_parent(HWND hwnd, struct wayland_surface
+     surface->parent_toplevel = parent;
+ }
+ 
+-static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *data, struct wayland_surface *owner_surface)
++/* 0235: A floating panel (Photoshop's and Illustrator's tabs torn out of the dock: an "OWL.Dock" popup, layered for
++ * its rounded corners) is a no-activate popup owned by the app's window that holds child windows and is neither a
++ * tool window nor topmost (menus, flyouts and tooltips are; drop shadows and drag images have no children). It is
++ * an xdg_popup of the nearest owner that is a toplevel (its owner is its drop shadow, a subsurface of the main
++ * window), at its Win32 offset from it. As a subsurface it was cut to the window under it; as an xdg_toplevel
++ * (0228) the compositor placed it away from its Win32 position, where Win32 hit-testing still found it (a layer
++ * drag over the canvas stopped there). Returns that toplevel, or NULL when the window is no floating panel or no
++ * owner is a toplevel yet. Called with win_data unlocked. */
++static HWND floating_panel_parent(HWND hwnd, BOOL fullscreen)
++{
++    DWORD style = NtUserGetWindowLongW(hwnd, GWL_STYLE), ex_style = NtUserGetWindowLongW(hwnd, GWL_EXSTYLE);
++    struct wayland_win_data *owner_data;
++    HWND owner, parent = NULL;
++
++    if (!(style & WS_POPUP) || (style & (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU)) || fullscreen) return NULL;
++    if (!(ex_style & WS_EX_NOACTIVATE) || (ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST))) return NULL;
++    if (!NtUserGetWindowRelative(hwnd, GW_CHILD)) return NULL;
++
++    for (owner = NtUserGetWindowRelative(hwnd, GW_OWNER); owner && owner != hwnd && !parent;
++         owner = NtUserGetWindowRelative(owner, GW_OWNER))
++    {
++        if (!(owner_data = wayland_win_data_get(owner))) continue;
++        if (owner_data->wayland_surface && wayland_surface_is_toplevel(owner_data->wayland_surface)) parent = owner;
++        wayland_win_data_release(owner_data);
++    }
++    return parent;
++}
++
++static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *data, struct wayland_surface *owner_surface,
++                                                    BOOL popup)
+ {
+     struct wayland_surface *surface;
+     enum wayland_surface_role role;
+@@ -218,6 +247,7 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
+                (!(exstyle & WS_EX_LAYERED) || data->layered_attribs_set);
+ 
+     if (!visible) role = WAYLAND_SURFACE_ROLE_NONE;
++    else if (popup && owner_surface && wayland_surface_is_toplevel(owner_surface)) role = WAYLAND_SURFACE_ROLE_POPUP;
+     else if (owner_surface) role = WAYLAND_SURFACE_ROLE_SUBSURFACE;
+     else role = WAYLAND_SURFACE_ROLE_TOPLEVEL;
+ 
+@@ -257,6 +287,9 @@ static BOOL wayland_win_data_create_wayland_surface(struct wayland_win_data *dat
+     case WAYLAND_SURFACE_ROLE_SUBSURFACE:
+         wayland_surface_make_subsurface(surface, owner_surface);
+         break;
++    case WAYLAND_SURFACE_ROLE_POPUP:
++        wayland_surface_make_popup(surface, owner_surface);
++        break;
+     }
+ 
+     wayland_win_data_get_config(data, &surface->window);
+@@ -342,6 +375,8 @@ static void wayland_win_data_update_wayland_state(struct wayland_win_data *data)
+         surface->processing.serial = 1;
+         surface->processing.processed = TRUE;
+         break;
++    case WAYLAND_SURFACE_ROLE_POPUP:
++        break;   /* placed by wayland_surface_reconfigure_popup */
+     }
+ 
+     wl_display_flush(process_wayland.wl_display);
+@@ -414,16 +449,7 @@ static BOOL is_window_managed(HWND hwnd, UINT swp_flags, BOOL fullscreen)
+      * at the position the app chose. As an xdg_toplevel the compositor placed it (centred on the monitor), since
+      * Wayland gives a toplevel no position. Full-screen popups are still managed below. */
+     ex_style = NtUserGetWindowLongW(hwnd, GWL_EXSTYLE);
+-    /* A floating panel (Photoshop's and Illustrator's tabs torn out of the dock: an "OWL.Dock" popup, layered for
+-     * its rounded corners) is a no-activate popup owned by the app's window that holds child windows and is neither
+-     * a tool window nor topmost (menus, flyouts and tooltips are; drop shadows and drag images have no children).
+-     * It is a window of its own: as a subsurface it was stuck to the window under it and could not be moved.
+-     * Unowned ones stay unmanaged (After Effects draws its Home screen and value edit fields in such popups). */
+-    if ((style & WS_POPUP) && !(style & (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU)) && !fullscreen &&
+-        (ex_style & WS_EX_NOACTIVATE) &&
+-        !(ex_style & (WS_EX_TOOLWINDOW | WS_EX_TOPMOST)) &&
+-        NtUserGetWindowRelative(hwnd, GW_OWNER) && NtUserGetWindowRelative(hwnd, GW_CHILD))
+-        return TRUE;
++    /* A floating panel is unmanaged too: an xdg_popup of its owner's toplevel (0235, floating_panel_parent). */
+     if ((style & WS_POPUP) && !(style & (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU)) && !fullscreen &&
+         (ex_style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) && !(ex_style & WS_EX_APPWINDOW))
+         return FALSE;
+@@ -567,7 +593,8 @@ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UIN
+     struct wayland_pointer *pointer = &process_wayland.pointer;
+     uint32_t button_serial;
+     RECT old_rect;
+-    HWND focused;
++    HWND focused, panel_parent = NULL, expose[16];
++    int expose_count = 0;
+ 
+     TRACE("hwnd %p new_rects %s after %p flags %08x\n", hwnd, debugstr_window_rects(new_rects), insert_after, swp_flags);
+ 
+@@ -575,6 +602,7 @@ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UIN
+      * may need to query win_data information about other HWNDs and thus
+      * acquire the lock itself internally. */
+     if (!(managed = is_window_managed(hwnd, swp_flags, fullscreen)) && surface) owner = owner_hint;
++    if (!managed && surface && (panel_parent = floating_panel_parent(hwnd, fullscreen))) owner = panel_parent;
+ 
+     pthread_mutex_lock(&pointer->mutex);
+     focused = pointer->focused_hwnd;
+@@ -599,16 +627,27 @@ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UIN
+             data->wayland_surface = NULL;
+         }
+     }
+-    else if (wayland_win_data_create_wayland_surface(data, owner_surface))
++    else if (wayland_win_data_create_wayland_surface(data, owner_surface, panel_parent != NULL))
+     {
+         wayland_win_data_update_wayland_state(data);
+     }
+ 
++    /* 0235: a moved panel, or the panels of a moved toplevel, are placed again by their next flush; a move
++     * alone does not always flush them, so expose them below (win_data unlocked). */
++    if (data->wayland_surface && (old_rect.left != new_rects->window.left || old_rect.top != new_rects->window.top))
++    {
++        if (data->wayland_surface->role == WAYLAND_SURFACE_ROLE_POPUP) expose[expose_count++] = hwnd;
++        else if (wayland_surface_is_toplevel(data->wayland_surface))
++            expose_count = wayland_surface_get_popups(hwnd, expose, ARRAY_SIZE(expose));
++    }
++
+     start_app_move(data, hwnd, &old_rect, &new_rects->window, swp_flags, focused, button_serial);
+ 
+     if (owner_data) wayland_win_data_release(owner_data);
+     wayland_win_data_release(data);
+ 
++    while (expose_count) NtUserExposeWindowSurface(expose[--expose_count], 0, NULL);
++
+     /* A child window moved, was resized, shown or hidden: client surfaces (its own and its children's) are
+      * subsurfaces of the toplevel placed at their window's position, and win32u only refreshes that position
+      * when the surface presents again. A panel that is not redrawn after a layout change (After Effects'

@@ -192,5 +192,6 @@ to WineHQ; help with that is very welcome.
 | 0232 | winewayland | Native Wayland driver: only the right Alt key (AltGr) types AltGr symbols, so Ctrl+Alt shortcuts no longer type a symbol into the dialog they open (Photoshop Image Size: empty Width field) and Alt+letter menu shortcuts work |
 | 0233 | winewayland | Native Wayland driver: a hidden window's client surface is hidden even when the app released it first; Photoshop's document tabs (Edit Contents, Ctrl+Tab) show the right document. Contributed (#95) |
 | 0234 | winewayland | Native Wayland driver: the restack lists the window tree in a few server requests instead of one per window, and takes no user lock. Contributed (#95) |
+| 0235 | winewayland | Native Wayland driver: a floating panel is an xdg_popup at its Win32 place on the main window, so a layer drag over the canvas no longer stops at the panel's invisible Win32 position, and a dragged panel keeps up with the pointer. Replaces 0228's toplevel. Contributed (#100) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).

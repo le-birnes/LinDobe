@@ -206,6 +206,36 @@ if [ "$exe" = "$WINEPREFIX/drive_c/Program Files/Mister Horse Product Manager/Pr
 fi
 wine "$exe" "${args[@]}" > "$log" 2>&1
 rc=$?
+# Adobe's background helpers outlive the app: AdobeIPCBroker.exe (started with every app) stays running after the
+# last app is closed, as it does on Windows. Under Wine it keeps the prefix's Wine server and services running (in
+# Flatpak the whole sandbox), so the app never finished closing. Once no app and no other program is left, end
+# the helpers; Wine then shuts down by itself. Anything not on these lists (another app, an installer, a program
+# started with "adobewine run") keeps everything running as before.
+end_helpers() {
+  local helpers='adobeipcbroker.exe|ccxprocess.exe|coresync.exe|node.exe|adobe desktop service.exe|creative cloud helper.exe|adobenotificationclient.exe|crlogtransport.exe|crwindowsclientservice.exe|logtransport2.exe|adobecollabsync.exe|adobegcclient.exe|agsservice.exe|adobe cef helper.exe|cclibrary.exe|adobe crash processor.exe|adobenotificationhelper.exe'
+  # Wine's own processes and the Windows services Adobe installs (they don't keep Wine running by themselves)
+  local system='services.exe|winedevice.exe|explorer.exe|plugplay.exe|svchost.exe|rpcss.exe|lsass.exe|conhost.exe|start.exe|tasklist.exe|taskkill.exe|wineboot.exe|winemenubuilder.exe|rundll32.exe|tabtip.exe|unsecapp.exe|agmservice.exe|adobeupdateservice.exe|armsvc.exe'
+  local out names others left
+  for _ in $(seq 15); do   # up to 15 s for the app's own child processes to finish
+    out=$(timeout 15 wine tasklist /fo csv /nh 2>/dev/null) || return
+    names=$(cut -d'"' -f2 <<<"$out" | tr '[:upper:]' '[:lower:]' | sort -u)
+    others=$(grep -vxE "$helpers|$system" <<<"$names")
+    [ -n "$others" ] || break
+    sleep 1
+  done
+  [ -z "$others" ] || return
+  # Up to 3 rounds: a helper that is still running restarts another (Creative Cloud Helper starts AdobeIPCBroker
+  # again). Stop as soon as no helper is left, or when anything else has started meanwhile.
+  for _ in 1 2 3; do
+    left=$(grep -xE "$helpers" <<<"$names") || return
+    while IFS= read -r name; do timeout 15 wine taskkill /f /im "$name" >/dev/null 2>&1; done <<<"$left"
+    sleep 1
+    out=$(timeout 15 wine tasklist /fo csv /nh 2>/dev/null) || return
+    names=$(cut -d'"' -f2 <<<"$out" | tr '[:upper:]' '[:lower:]' | sort -u)
+    [ -z "$(grep -vxE "$helpers|$system" <<<"$names")" ] || return
+  done
+}
+[ "$cmd" != run ] && end_helpers
 if [ "$(grep -c 'Failed to create Vulkan swapchain' "$log" 2>/dev/null)" -gt 20 ]; then
   echo "$cmd could not create some of its panels: the GPU was out of video memory. Closing other GPU programs (Media Encoder too) helps."
 fi

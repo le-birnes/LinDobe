@@ -390,6 +390,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   that hold a client surface (one sibling list request each), instead of a get_window_tree request per window
   (~9 ms of wineserver time per restack in Photoshop); no user lock in it (deadlocked with SetWindowPos waiting
   for a window surface lock); WS_CLIPCHILDREN is read on surface update.
+- 0235 (2026-12-07, #100, contributed): winewayland: a floating panel (OWL.Dock no-activate popup with children, a
+  toplevel since 0228) is an xdg_popup of the nearest toplevel owner at its Win32 offset; xdg_wm_base bound at v3
+  for xdg_popup.reposition. As a toplevel the compositor placed it away from its Win32 rect, where WindowFromPoint
+  still found it (Photoshop layer drags stopped over the canvas). Pointer motion on a popup is measured from its
+  compositor position, and not clamped while a button is held (a panel dragged up by its tab lagged).
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
