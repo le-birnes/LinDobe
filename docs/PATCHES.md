@@ -193,5 +193,8 @@ to WineHQ; help with that is very welcome.
 | 0233 | winewayland | Native Wayland driver: a hidden window's client surface is hidden even when the app released it first; Photoshop's document tabs (Edit Contents, Ctrl+Tab) show the right document. Contributed (#95) |
 | 0234 | winewayland | Native Wayland driver: the restack lists the window tree in a few server requests instead of one per window, and takes no user lock. Contributed (#95) |
 | 0235 | winewayland | Native Wayland driver: a floating panel is an xdg_popup at its Win32 place on the main window, so a layer drag over the canvas no longer stops at the panel's invisible Win32 position, and a dragged panel keeps up with the pointer. Replaces 0228's toplevel. Contributed (#100) |
+| 0236 | wineserver | A window dragged partly past the left or top edge of the screen keeps its real position. Wine computed it as about 32 million pixels in apps whose DPI differs from the monitor's (After Effects), which froze and then crashed the app. Upstream Wine 11.20 bug |
+| 0237 | comdlg32 | Save As dialog: the suggested file name starts selected, as on Windows, so a name typed at once replaces it instead of going in front of it (After Effects saved "nameUntitled Project.aep") |
+| 0238 | winex11 | Vulkan surfaces: Wine waits until the X server has created a panel's window before the GPU driver uses it. The NVIDIA driver could fail its first query on a new panel (After Effects logged "Failed to query surface formats") |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).

@@ -1,0 +1,26 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] server: Scale negative coordinates between DPIs with signed math.
+
+scale_dpi() kept num and den unsigned, so for a negative coordinate val * num - den / 2 was computed unsigned and
+divided as such: a window dragged partly past the left (or top) edge of the screen, in an app with a DPI other than
+the monitor's, got a Win32 left of about 2^32 / den (After Effects at 134 dpi: left 32051780, width -32050933 for
+an X position of -299). The app then works with a rectangle 32 million pixels wide; After Effects stalled, held a
+lock for minutes and came down with "Crash in progress". The products are now signed 64-bit.
+---
+ server/user.h | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/server/user.h b/server/user.h
+--- a/server/user.h
++++ b/server/user.h
+@@ -234,7 +234,9 @@ static inline int point_in_rect( const struct rectangle *rect, int x, int y )
+ 
+ static inline int scale_dpi( int val, struct ratio dpi_from, struct ratio dpi_to )
+ {
+-    unsigned int num = dpi_to.num * dpi_from.den, den = dpi_from.num * dpi_to.den;
++    /* signed 64-bit: with an unsigned num, a negative val (a window left of or above the primary monitor's
++     * origin) wrapped to about 2^32 / den */
++    long long num = dpi_to.num * dpi_from.den, den = dpi_from.num * dpi_to.den;
+     if (val >= 0) return (val * num + (den / 2)) / den;
+     return (val * num - (den / 2)) / den;
+ }
