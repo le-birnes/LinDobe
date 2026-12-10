@@ -1,6 +1,6 @@
-pkgbase = adobewine-bin
+pkgbase = lindobe-bin
 	pkgdesc = LinDobe (prebuilt): Wine 11.20 with patches for Adobe Creative Cloud apps (Photoshop, Illustrator, Premiere Pro, Audition, Media Encoder)
-	pkgver = 0.6.13
+	pkgver = 0.7.0
 	pkgrel = 1
 	url = https://github.com/le-birnes/LinDobe
 	arch = x86_64
@@ -38,11 +38,15 @@ pkgbase = adobewine-bin
 	optdepends = vulkan-radeon: AMD GPU
 	optdepends = p7zip: application icons for the desktop menu entries
 	optdepends = python-pillow: application icons for the desktop menu entries
+	provides = lindobe
 	provides = adobewine
+	conflicts = lindobe
 	conflicts = adobewine
+	conflicts = adobewine-bin
+	replaces = adobewine-bin
 	options = !strip
 	options = !debug
-	source = https://github.com/le-birnes/LinDobe/releases/download/v0.6.13/adobewine-0.6.13-x86_64.tar.zst
-	sha256sums = cd09b232b50335a36166c9eb5372c67deeffbb99c8494fb82017e757cae4a561
+	source = https://github.com/le-birnes/LinDobe/releases/download/v0.7.0/lindobe-0.7.0-x86_64.tar.zst
+	sha256sums = 9f79a8ebe428e07d4fc86b29bab967e18fb2814a34f0087f556df781564ed0be
 
-pkgname = adobewine-bin
+pkgname = lindobe-bin
