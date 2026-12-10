@@ -1,0 +1,62 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] winex11: Manage a plain popup that covers its owner's client area.
+
+Acrobat dims its main window behind some modal dialogs ("What's new", issue #63) with a borderless popup owned by
+the main window over its client area, then opens the dialog, also owned by the main window. Both are top-level
+owned popups; the dimmer has no caption and is shown without activation, so it was unmanaged (override-redirect)
+and the dialog managed. An unmanaged window is stacked above every managed one, so the dialog, drawn, stayed hidden
+under the dimmer; unmapping the dimmer showed it at once (the reporter's test). Restacking the dimmer below the
+dialog in X is no cure: KWin on Wayland keeps unmanaged X11 windows above managed ones whatever the X order. Managed,
+the dimmer is transient for its owner, and the dialog, mapped after it, goes above it as on Windows. The rule needs
+a visible owner of at least 200x150 and the popup over 90% of its client area; tool and topmost windows stay
+unmanaged.
+wine/tests/misc/dimoverlay.c (main window, owned dimmer at 50% alpha, owned captioned dialog), KWin on Wayland,
+2026-12-10: dialog dimmed (125,110,0) before, (250,220,0) as drawn with this patch; plain and no dimmer the same.
+Started Photoshop, Illustrator, Premiere, After Effects and Acrobat: the rule made no other window managed.
+---
+ dlls/winex11.drv/window.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -485,6 +485,22 @@
+ }
+ 
+ 
++/* is the window over (nearly all of) its owner's client area? A visible owner of at least 200x150 is required. */
++static BOOL covers_owner_client( HWND hwnd, HWND owner )
++{
++    UINT dpi = NtUserGetDpiForWindow( owner );
++    RECT rect, client, inter;
++
++    if (!(NtUserGetWindowLongW( owner, GWL_STYLE ) & WS_VISIBLE)) return FALSE;
++    if (!NtUserGetWindowRect( hwnd, &rect, dpi ) || !NtUserGetClientRect( owner, &client, dpi )) return FALSE;
++    if (client.right - client.left < 200 || client.bottom - client.top < 150) return FALSE;
++    NtUserMapWindowPoints( owner, 0, (POINT *)&client, 2, dpi );
++    if (!intersect_rect( &inter, &rect, &client )) return FALSE;
++    return (LONGLONG)(inter.right - inter.left) * (inter.bottom - inter.top) * 10 >=
++           (LONGLONG)(client.right - client.left) * (client.bottom - client.top) * 9;
++}
++
++
+ /***********************************************************************
+  *		is_window_managed
+  *
+@@ -531,6 +547,16 @@
+          * manager's stacking. Unmanaged it stays above every other application (Photoshop's
+          * contextual task bar). */
+         if (owner && (ex_style & WS_EX_DLGMODALFRAME)) return TRUE;
++        /* a plain popup over its owner's client area dims the owner behind a modal dialog (Acrobat's "What's
++         * new" dialog). Unmanaged it is stacked above every managed window, so the dialog the application then
++         * opens over it is drawn but hidden; restacking it in X is no cure, KWin on Wayland keeps unmanaged X11
++         * windows above managed ones. Managed it is transient for the owner, and the dialog, mapped after it,
++         * goes above it as on Windows. */
++        if (owner && covers_owner_client( hwnd, owner ))
++        {
++            WARN( "popup %p covers its owner %p's client area: managed\n", hwnd, owner );
++            return TRUE;
++        }
+     }
+     /* default: not managed */
+     return FALSE;

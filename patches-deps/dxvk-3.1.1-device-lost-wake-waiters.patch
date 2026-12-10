@@ -1,0 +1,127 @@
+DXVK: after a device loss, retire dropped submissions so that app threads do not wait forever.
+
+Once the device is lost, DxvkSubmissionQueue stops submitting and marks every later entry VK_ERROR_DEVICE_LOST, but
+it also dropped those entries, and two kinds of waiter then slept for good:
+- A present it drops never reaches Presenter::presentImage, so m_presentPending stays set and m_surfaceCond is never
+  notified. A thread already waiting in acquireNextImage for that present (the next IDXGISwapChain::Present, here
+  from d2d EndDraw on an HWND target) blocks; its predicate would see the loss but is never re-evaluated. The frame is
+  never signalled either, so frame latency waits could follow.
+- A command list it drops never reaches the finish thread, so notifyObjects never runs and every resource it used
+  stays "in use". A later Map of one (here d2d's WIC render target present: EndDraw -> Map -> waitForResource)
+  waits on m_finishCond forever.
+Present and Map only return the loss when it is already visible when they start, so this is a race; Adobe After
+Effects hit both on a real device loss (the "freeze after a layout reset", main thread in those two waits).
+
+Now a dropped present wakes the presenter and retires its frame in order (Presenter::notifyDeviceLost), and dropped
+entries still go to the finish thread, which skips the GPU wait on device loss but releases resources and wakes
+waiters. Present then returns E_FAIL or DXGI_ERROR_DEVICE_RESET and Map an error, as when the loss is seen first.
+
+Tested 2026-12-10, laptop RTX 4070, with a test-only hack (not in this patch) treating submissions after the Nth as
+lost:
+  wine/tests/misc/presentlost.c, loss after 10..19 submissions: unpatched 7 of 10 hang in Present
+    (dxgi -> D3D11SwapChain::Present -> Presenter::acquireNextImage); patched 10 of 10 finish
+  wine/tests/misc/maplost.c: patched, all 40 Maps return
+  After Effects 2027, loss during import: with the present fix alone, main thread hung in
+    D3D11ImmediateContext::Map -> DxvkDevice::waitForResource; with both, AE shows its own "can't continue:
+    Encountered a GPU or graphics driver issue" and "one chance to save your project" dialogs, saves the copy and quits.
+
+diff --git a/src/dxvk/dxvk_presenter.cpp b/src/dxvk/dxvk_presenter.cpp
+index d6a130e..d11a653 100644
+--- a/src/dxvk/dxvk_presenter.cpp
++++ b/src/dxvk/dxvk_presenter.cpp
+@@ -461,6 +461,31 @@ namespace dxvk {
+   }
+ 
+ 
++  void Presenter::notifyDeviceLost(uint64_t frameId) {
++    { std::lock_guard lock(m_surfaceMutex);
++      m_surfaceCond.notify_all();
++    }
++
++    if (!frameId)
++      return;
++
++    // Queue the frame as failed so that the frame thread retires it in
++    // order without waiting for it, as presentImage does for failures.
++    if (m_hasPresentWait) {
++      std::lock_guard lock(m_frameMutex);
++
++      auto& frame = m_frameQueue.emplace();
++      frame.frameId = frameId;
++      frame.mode = m_presentMode;
++      frame.result = VK_ERROR_DEVICE_LOST;
++
++      m_frameCond.notify_one();
++    }
++
++    signalFrame(frameId, nullptr);
++  }
++
++
+   void Presenter::destroyResources() {
+     std::unique_lock lock(m_surfaceMutex);
+ 
+diff --git a/src/dxvk/dxvk_presenter.h b/src/dxvk/dxvk_presenter.h
+index 89f7e79..bc91203 100644
+--- a/src/dxvk/dxvk_presenter.h
++++ b/src/dxvk/dxvk_presenter.h
+@@ -222,6 +222,16 @@ namespace dxvk {
+      */
+     void destroyResources();
+ 
++    /**
++     * \brief Retires a present dropped after device loss
++     *
++     * Called by the submission queue instead of presentImage once the
++     * device is lost. Wakes threads waiting for the pending present and
++     * signals the frame in order. AdobeWine addition.
++     * \param [in] frameId Frame ID of the dropped present
++     */
++    void notifyDeviceLost(uint64_t frameId);
++
+     /**
+      * \brief Sets latency sleep mode
+      *
+diff --git a/src/dxvk/dxvk_queue.cpp b/src/dxvk/dxvk_queue.cpp
+index e705ed9..ef3a7a1 100644
+--- a/src/dxvk/dxvk_queue.cpp
++++ b/src/dxvk/dxvk_queue.cpp
+@@ -190,6 +190,13 @@ namespace dxvk {
+         // Don't submit anything after device loss
+         // so that drivers get a chance to recover
+         entry.result = VK_ERROR_DEVICE_LOST;
++
++        // AdobeWine: this present will never run, so presentImage will never
++        // clear the pending state and the frame will never be signaled. Wake
++        // threads blocked in acquireNextImage or destroyResources, and retire
++        // the frame so that frame latency waits (SyncFrameLatency) return.
++        if (entry.present.presenter != nullptr)
++          entry.present.presenter->notifyDeviceLost(entry.present.frameId);
+       }
+ 
+       if (entry.status)
+@@ -204,9 +211,7 @@ namespace dxvk {
+         bool doForward = (entry.result == VK_SUCCESS) ||
+           (entry.present.presenter != nullptr && entry.result != VK_ERROR_DEVICE_LOST);
+ 
+-        if (doForward) {
+-          m_finishQueue.push(std::move(entry));
+-        } else {
++        if (!doForward) {
+           Logger::err(str::format("DxvkSubmissionQueue: Command submission failed: ", entry.result));
+           m_lastError = entry.result;
+ 
+@@ -214,6 +219,13 @@ namespace dxvk {
+             m_device->waitForIdle();
+         }
+ 
++        // AdobeWine: pass entries on after device loss too. The finish thread
++        // does not wait for the GPU then, but it releases the resources the
++        // command list tracked and wakes waiters. Dropped here, those resources
++        // stayed in use forever and any later Map of one blocked for good.
++        if (doForward || entry.result == VK_ERROR_DEVICE_LOST)
++          m_finishQueue.push(std::move(entry));
++
+         m_submitQueue.pop();
+         m_submitCond.notify_all();
+       }

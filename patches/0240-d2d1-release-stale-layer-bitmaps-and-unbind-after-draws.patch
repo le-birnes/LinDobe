@@ -1,0 +1,64 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] d2d1: Unbind the target and brushes after each draw, and drop layer bitmaps of an old size.
+
+After Effects' video memory grew by about 70 MB each time its panel layout changed (1 GB over a full test run, 210 MB
+per three panel resizes, never levelling off). DXVK allocation tags showed the growth in 8x-multisampled B8G8R8A8
+textures, and WINE_D2D_MSAA=0 cut it sevenfold: they are the multisampled copies of d2d targets (patch 0066).
+- d2d draws in its own ID3DDeviceContextState. It bound the (multisampled) target and the brush bitmaps and left them
+  bound when it swapped the state out, so every context kept the last target and brushes alive after the
+  application released them. Each draw binds them again, so they are now unbound before the swap.
+- The layer cache (patch 0024) keeps four spare layer bitmaps per context, reused when the size matches, but never
+  dropped one of another size: every resize of the target left them behind, each with its multisampled copy.
+After Effects, laptop RTX 4070, 2026-12-10, ae_fast full run then three rounds of three panel resizes (DXVK memory):
+  before: 2,856-2,924 MB after the run, then +254, +210, +210 MB (four more rounds: +210 each)
+  after:  2,054 MB after the run, then +114, +0, +0 MB; all 25 checks of the run pass.
+---
+ dlls/d2d1/device.c | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+diff --git a/dlls/d2d1/device.c b/dlls/d2d1/device.c
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -319,6 +319,8 @@
+     return bitmap->msaa_rtv;
+ }
+ 
++static ID3D11ShaderResourceView *const null_srvs[2];
++
+ static void d2d_device_context_draw(struct d2d_device_context *render_target, enum d2d_shape_type shape_type,
+         ID3D11Buffer *ib, unsigned int index_count, ID3D11Buffer *vb, unsigned int vb_stride,
+         struct d2d_brush *brush, struct d2d_brush *opacity_brush)
+@@ -403,6 +405,12 @@
+     if (msaa)
+         render_target->target.bitmap->msaa_state = D2D_MSAA_DIRTY;
+ 
++    /* d2d's own state object keeps whatever is bound when it is swapped out. Each draw binds its target and
++     * brushes again, so unbind them: kept bound, they held the last (multisampled) target and brush bitmaps of
++     * every context alive after the application had released them. */
++    ID3D11DeviceContext1_OMSetRenderTargets(context, 0, NULL, NULL);
++    ID3D11DeviceContext1_PSSetShaderResources(context, 0, ARRAY_SIZE(null_srvs), null_srvs);
++
+     ID3D11DeviceContext1_SwapDeviceContextState(context, prev_state, NULL);
+     ID3D11DeviceContext1_Release(context);
+     ID3DDeviceContextState_Release(prev_state);
+@@ -2102,9 +2110,17 @@
+         if (!context->layer_cache[i])
+             continue;
+         b = unsafe_impl_from_ID2D1Bitmap((ID2D1Bitmap *)context->layer_cache[i]);
+-        if (b->pixel_size.width == context->pixel_size.width && b->pixel_size.height == context->pixel_size.height
+-                && b->format.format == context->desc.pixelFormat.format
+-                && b->format.alphaMode == D2D1_ALPHA_MODE_PREMULTIPLIED)
++        if (b->pixel_size.width != context->pixel_size.width || b->pixel_size.height != context->pixel_size.height
++                || b->format.format != context->desc.pixelFormat.format)
++        {
++            /* Sized for an earlier target: it can never be reused. Kept, every resize of the target left up to
++             * four such bitmaps behind (each with a multisampled copy, nine times its size), and After Effects,
++             * which resizes dozens of panel targets, grew by 70 MB per panel layout change. */
++            ID2D1Bitmap1_Release(context->layer_cache[i]);
++            context->layer_cache[i] = NULL;
++            continue;
++        }
++        if (b->format.alphaMode == D2D1_ALPHA_MODE_PREMULTIPLIED)
+         {
+             static const float transparent[4];
+             ID3D11DeviceContext *d3d_context;
