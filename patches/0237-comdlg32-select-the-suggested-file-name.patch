@@ -1,0 +1,27 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] comdlg32: The item dialog's suggested file name starts selected.
+
+The common item dialog (IFileSaveDialog) gave the File name box the focus with the caret before the suggested
+name and nothing selected. On Windows the name comes up selected, so a user who opens Save As and types a name at
+once replaces it; under Wine the typed name went in front of it. After Effects' Save As (Ctrl+Shift+S, a full path
+typed at hand speed) wrote "EL_033_010_fast.aepUntitled Project.aep". The name is now selected when the dialog
+gives the box the focus.
+---
+ dlls/comdlg32/itemdlg.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/dlls/comdlg32/itemdlg.c b/dlls/comdlg32/itemdlg.c
+--- a/dlls/comdlg32/itemdlg.c
++++ b/dlls/comdlg32/itemdlg.c
+@@ -2263,7 +2263,11 @@
+         events_OnTypeChange(This);
+ 
+     if ((hitem = GetDlgItem(This->dlg_hwnd, IDC_FILENAME)))
++    {
+         SetFocus(hitem);
++        /* like native, the suggested name starts selected: what the user types replaces it */
++        SendMessageW(hitem, EM_SETSEL, 0, -1);
++    }
+ 
+     return FALSE;
+ }

@@ -1,0 +1,28 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] winex11: Sync, not flush, before creating a Vulkan surface.
+
+The client window of a Vulkan surface is created on gdi_display, and the host driver uses it on its own connection
+(get_vulkan_display). XFlush only puts the creation on the socket: the X server serves its clients in turn and may
+handle the driver's first query before it. The NVIDIA driver then fails the first vkGetPhysicalDeviceSurfaceFormatsKHR
+on a new child-window surface with VK_ERROR_INITIALIZATION_FAILED; a retry at once succeeds. After Effects showed it as
+DXVK's "Presenter: Failed to query surface formats" (CheckColorSpaceSupport on a new panel swapchain) 1-3 times in
+most sessions, more often with the X server busy. tests/misc/vksurfstate.c (child surfaces created and queried
+at once, full-screen grabs running): 26 of 1000 failed before, 0 of 1000 with XSync.
+---
+ dlls/winex11.drv/vulkan.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/dlls/winex11.drv/vulkan.c b/dlls/winex11.drv/vulkan.c
+--- a/dlls/winex11.drv/vulkan.c
++++ b/dlls/winex11.drv/vulkan.c
+@@ -83,7 +83,9 @@
+ 
+     TRACE( "%s %p %p\n", debugstr_client_surface( client ), instance, handle );
+ 
+-    XFlush( gdi_display );  /* the window was created on gdi_display */
++    /* the window was created on gdi_display, and the host driver queries it on its own connection: a flush does
++     * not order the two, the server may still not know the window (NVIDIA then fails the first surface query) */
++    XSync( gdi_display, False );
+ 
+     if ((res = instance->p_vkCreateXlibSurfaceKHR( instance->host.instance, &info, NULL /* allocator */, handle ))) return res;
+     TRACE( "Created surface 0x%s\n", wine_dbgstr_longlong( *handle ) );

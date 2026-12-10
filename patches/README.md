@@ -395,6 +395,17 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   for xdg_popup.reposition. As a toplevel the compositor placed it away from its Win32 rect, where WindowFromPoint
   still found it (Photoshop layer drags stopped over the canvas). Pointer motion on a popup is measured from its
   compositor position, and not clamped while a button is held (a panel dragged up by its tab lagged).
+- 0236 (2026-12-08): server: scale_dpi() did negative coordinates in unsigned math. A window dragged partly past the
+  left/top screen edge in an app whose DPI is not the monitor's got a Win32 left of ~2^32/den (After Effects at
+  134 dpi: X -299 -> left 32051780, width -32050933). AE then stalled with a lock held and came down ("Crash in
+  progress"). Upstream Wine 11.20 bug. Signed 64-bit now: X -99 -> left -71, width 1061.
+- 0237 (2026-12-08): comdlg32 item dialog (IFileSaveDialog): the suggested file name starts selected, as on Windows.
+  It had the focus with the caret before it, so a name typed at once went in front ("EL_033_010_fast.aepUntitled
+  Project.aep" from After Effects' Save As).
+- 0238 (2026-12-10): winex11: XSync instead of XFlush before vkCreateXlibSurfaceKHR, so the host driver (on its own X
+  connection) never queries a client window the X server has not created yet. NVIDIA failed the first
+  surface-formats query on a new child-window surface (After Effects: DXVK "Failed to query surface formats:
+  VK_ERROR_INITIALIZATION_FAILED", 1-3 times a session); tests/misc/vksurfstate.c: 26/1000 -> 0/1000.
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
