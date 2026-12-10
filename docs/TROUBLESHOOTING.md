@@ -30,6 +30,7 @@ First steps for any problem:
 | Text in some dialogs is blank | Same as above: add your Windows fonts |
 | A panel draws only after resizing | Please report it with `adobewine report`; resizing the window is the workaround |
 | Wrong scaling on HiDPI screens | `adobewine setup` now takes your desktop's scale (Xft.dpi) by default. To choose another: `adobewine setup --dpi 144` (96 = 100 %, 144 = 150 %, 192 = 200 %), then restart the apps |
+| Dialog text cut off: the last line of an alert is missing (After Effects: "Unable to execute script at line 2. ; does not have a va") | Adobe apps size some dialogs wrongly at scales between the 50% steps (125%, 140%); Windows users see it too. At 100%, 150% and 200% the text fits: `adobewine setup --dpi 144` (or 96, 192), then restart the apps |
 | Photoshop: no graphics processor (Preferences > Performance shows none, GPU features greyed out), or Camera Raw: "requires GPU acceleration to edit photos" | Run `adobewine setup` again: it checks the Direct3D 12 feature level and sets `VKD3D_FEATURE_LEVEL` (12_0 or 12_1) in the prefix when the driver offers only 11_x |
 
 ## Media

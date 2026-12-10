@@ -182,6 +182,13 @@ case "$DPI" in ''|*[!0-9]*) DPI=96 ;; esac
 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$DPI" /f >/dev/null
 wine reg add 'HKLM\System\CurrentControlSet\Hardware Profiles\Current\Software\Fonts' /v LogPixels /t REG_DWORD /d "$DPI" /f >/dev/null
 echo "UI scaling: $DPI DPI ($(( DPI * 100 / 96 ))%). Change with: adobewine setup --dpi N"
+# Adobe apps lay out some dialogs wrongly at scales between the 50% steps (also on Windows): at 125% or 140%,
+# After Effects cuts the last line off its alerts. 100%, 150% and 200% are fine.
+if [ $(( DPI % 48 )) -ne 0 ]; then
+    lo=$(( DPI / 48 * 48 )); [ "$lo" -lt 96 ] && lo=96
+    echo "  Note: $DPI is between the 50% steps. Adobe dialogs can cut off their last line of text at such scales;"
+    echo "  if you see that, use adobewine setup --dpi $lo or --dpi $(( lo + 48 ))."
+fi
 
 # Fonts from your own Windows installation (Segoe UI and friends).
 if [ -n "$WINFONTS" ]; then
