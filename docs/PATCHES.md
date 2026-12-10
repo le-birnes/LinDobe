@@ -196,5 +196,11 @@ to WineHQ; help with that is very welcome.
 | 0236 | wineserver | A window dragged partly past the left or top edge of the screen keeps its real position. Wine computed it as about 32 million pixels in apps whose DPI differs from the monitor's (After Effects), which froze and then crashed the app. Upstream Wine 11.20 bug |
 | 0237 | comdlg32 | Save As dialog: the suggested file name starts selected, as on Windows, so a name typed at once replaces it instead of going in front of it (After Effects saved "nameUntitled Project.aep") |
 | 0238 | winex11 | Vulkan surfaces: Wine waits until the X server has created a panel's window before the GPU driver uses it. The NVIDIA driver could fail its first query on a new panel (After Effects logged "Failed to query surface formats") |
+| 0239 | winex11 | A borderless popup that covers its owner's window (Acrobat's dimmer behind "What's new" and other modal dialogs) is a normal window now, so the dialog opened after it shows above it instead of hidden underneath (#63). Test: tests/misc/dimoverlay.c |
+| 0240 | d2d1 | Direct2D lets go of a drawing target and its brushes after each draw and drops cached layer images of an old size. After Effects' video memory grew about 70 MB each time its panel layout changed and never came back |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
+
+DXVK (patches-deps): `dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch` runs pending clears before a swap chain's image is shown. Upstream DXVK 3.1.1 kept every resized swap-chain image alive (1.8 GB after 400 resizes) and lost a clear made right before Present. Test: tests/misc/resizeleak.c.
+
+DXVK (patches-deps): `dxvk-3.1.1-device-lost-wake-waiters.patch` wakes threads waiting in Present or Map when the GPU device is lost. After Effects froze after a layout reset instead of reporting the GPU error and offering to save. Tests: tests/misc/presentlost.c, tests/misc/maplost.c.

@@ -406,6 +406,22 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   connection) never queries a client window the X server has not created yet. NVIDIA failed the first
   surface-formats query on a new child-window surface (After Effects: DXVK "Failed to query surface formats:
   VK_ERROR_INITIALIZATION_FAILED", 1-3 times a session); tests/misc/vksurfstate.c: 26/1000 -> 0/1000.
+- 0239 (2026-12-10): winex11: is_window_managed() manages a WS_POPUP (not tool, not topmost) that covers 90% of its
+  visible owner's client area (owner at least 200x150). Acrobat's dimmer was unmanaged (override-redirect) and its
+  modal dialog managed; KWin keeps unmanaged windows above managed ones, so the dialog stayed under the dimmer (#63).
+  tests/misc/dimoverlay.c: dialog pixel (125,110,0) -> (250,220,0). PS, AI, Pr, AE and Acrobat starts: no other
+  window caught by the rule.
+- 0240 (2026-12-10): d2d1: unbind the render target and shader resources at the end of each draw (d2d's own
+  ID3DDeviceContextState kept them bound, pinning released targets and their 8x MSAA copies from 0066), and evict
+  layer-cache bitmaps (0024) whose size or format no longer matches the target. After Effects, ae_fast full run then
+  three rounds of three panel resizes: 2,856-2,924 MB -> 2,054 MB, rounds +254/+210/+210 -> +114/+0/+0.
+- patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
+  runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
+  400 resizes -> 61 MB) and dropped a clear issued right before Present.
+- patches-deps/dxvk-3.1.1-device-lost-wake-waiters.patch (2026-12-10): after a device loss, dropped presents notify
+  the presenter and dropped submissions reach the finish thread, so Present (acquireNextImage) and Map
+  (waitForResource) return the loss instead of waiting forever. tests/misc/presentlost.c: 7/10 loss points hung ->
+  0/10. After Effects' freeze after a layout reset.
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.

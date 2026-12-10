@@ -1,0 +1,37 @@
+DXVK: run deferred clears before external rendering (the present blit).
+
+DxvkContext::beginExternalRendering() ended the current commands without running the deferred clears. The swapchain
+blitter then read the back buffer around them: a ClearRenderTargetView right before Present (with no draw in
+between) never reached the screen, and the deferred-clear entry kept its image view alive. After ResizeBuffers the old
+back buffer could then never be freed.
+
+wine/tests/misc/resizeleak.c (D3D11 flip swapchain, 400 window resizes, each followed by ResizeBuffers, GetBuffer,
+CreateRenderTargetView, ClearRenderTargetView, Present), laptop RTX 4070, 2026-12-10:
+  pristine DXVK 3.1.1:  VRAM 241 MB at 50 resizes, 1,811 MB at 400 (DXVK HUD: 1,322 MB in use); window black
+  with this patch:      41 MB -> 61 MB; window shows the clear colour (0, 76, 153)
+ResizeBuffers without touching the back buffer, GetBuffer alone, or GetBuffer and a view without the clear: no growth.
+Upstream master has the same beginExternalRendering (checked 2026-12-10).
+
+Not After Effects' VRAM growth: AE grows ~1 GB per full scripted run with or without this patch; its live D3D11
+textures stay at ~400 MB and buffers near 0, so that growth is outside the app's D3D11 resources.
+---
+diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
+index 7c6a4c8..12982e6 100644
+--- a/src/dxvk/dxvk_context.cpp
++++ b/src/dxvk/dxvk_context.cpp
+@@ -202,6 +202,15 @@ namespace dxvk {
+ 
+ 
+   Rc<DxvkCommandList> DxvkContext::beginExternalRendering() {
++    // AdobeWine: run deferred clears first. External rendering (the swapchain blitter reading the back buffer)
++    // goes around them, so a ClearRenderTargetView right before Present never reached the screen, and its
++    // entry kept the image alive: after ResizeBuffers every old back buffer stayed allocated (After Effects
++    // grew ~260 MB of VRAM per session of panel resizes until swapchain creation failed).
++    if (!m_deferredClears.empty()) {
++      endCurrentPass(true);
++      flushClears(false);
++    }
++
+     // Flush and invalidate everything
+     endCurrentCommands();
+     beginCurrentCommands();
