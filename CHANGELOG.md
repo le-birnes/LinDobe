@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.13 - 2026-12-10
+
+- **Acrobat: dialogs no longer hide under the dimmed window.** For some modal dialogs ("What's new" among them) Acrobat first dims its main window with a borderless overlay. The overlay was always kept on top, so the dialog was drawn underneath it and Acrobat seemed stuck. It now stacks like a normal window and the dialog shows above it (patch 0239, #63).
+- **After Effects: video memory no longer grows with every panel layout change.** Wine's Direct2D kept old drawing surfaces alive (with their 8x antialiasing copies), about 70 MB per layout change, never given back; in long sessions a floating panel could turn black. After the first change it now stays flat (patch 0240). DXVK also kept every resized swap-chain image alive (an upstream DXVK 3.1.1 bug); that is fixed too.
+- **After Effects: no more freeze after a GPU error.** When the GPU device is lost (seen after a workspace reset), After Effects froze instead of reporting the error. It now shows its own GPU error and offers to save the project, as on Windows (DXVK patch).
+- **After Effects: windows dragged past the left or top screen edge** no longer freeze and crash the app (patch 0236, an upstream Wine bug); **Save As** starts with the suggested name selected, so typing replaces it (0237); a new panel no longer sometimes fails its first GPU surface query on NVIDIA (0238).
+- **Apps close completely.** Adobe's background helpers (AdobeIPCBroker and others) kept Wine running after the last app closed, and in Flatpak the whole sandbox. The launcher now ends them once only they are left; a Creative Cloud window or update keeps everything running as before.
+- **Wayland mode: floating panels sit where Windows puts them,** as popups of the main window, so a layer drag over the canvas no longer stops at a panel's invisible position and a dragged panel keeps up with the pointer (patch 0235, contributed in #100, thank you).
+- `adobewine setup` notes fractional UI scales, where some Adobe dialogs cut off their last line (an Adobe bug, #103).
+
 ## 0.6.12 - 2026-12-07
 
 - **Wayland mode: Photoshop shows the document you switched to.** After Edit Contents on a smart object, or Ctrl+Tab between documents, the canvas could keep showing the other document (or go black), because Photoshop releases a document view's GPU surface before hiding it and that surface stayed on screen. Hidden views are now hidden on screen too (patch 0233, contributed in #95).
