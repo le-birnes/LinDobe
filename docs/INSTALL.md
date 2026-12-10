@@ -212,7 +212,7 @@ nothing has to be set up again.
   `~/.config/lindobe/config`.
 - Menu entries are written again under the new names when you next open an app.
 - **Arch package:** `lindobe` replaces `adobewine` (and `lindobe-bin` replaces `adobewine-bin`):
-  `sudo pacman -U lindobe-0.7.0-1-x86_64.pkg.tar.zst` removes the old package by itself.
+  `sudo pacman -U lindobe-0.7.0-1-x86_64.pkg.tar.zst` asks "Remove adobewine?": answer `y`.
 - **Prebuilt tarball:** it now unpacks to `/opt/lindobe`. Remove the old one with `sudo rm -rf /opt/adobewine`,
   and point your link at the new launcher:
   `sudo ln -sf /opt/lindobe/bin/lindobe /usr/local/bin/lindobe`.
