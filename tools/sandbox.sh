@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# usage: tools/sandbox.sh CMD [ARGS...]   e.g. tools/sandbox.sh bin/adobewine cc  — run a Wine command in its own memory-capped systemd scope.
+# usage: tools/sandbox.sh CMD [ARGS...]   e.g. tools/sandbox.sh bin/lindobe cc  — run a Wine command in its own memory-capped systemd scope.
 # A runaway (process storm, X client exhaustion, memory/swap blowup) then gets killed on its own instead of
 # systemd-oomd killing the whole terminal tab and everything in it (Creative Cloud's 6.11 self-update, 2026-10-20).
 # Limits: SANDBOX_MEM (default 16G), SANDBOX_SWAP (2G), SANDBOX_PROCS (80 processes in the scope),
@@ -8,7 +8,7 @@
 R=$(cd "$(dirname "$0")/.." && pwd)
 source $R/bin/env.sh
 U=adobe-sandbox-$$
-OUT=${SANDBOX_OUT:-$ADOBEWINE_HOME/logs}
+OUT=${SANDBOX_OUT:-$LINDOBE_HOME/logs}
 systemd-run --user --scope --quiet --unit=$U -p MemoryMax=${SANDBOX_MEM:-16G} -p MemorySwapMax=${SANDBOX_SWAP:-2G} \
   -p ManagedOOMMemoryPressure=kill -- "$@" &
 for i in $(seq 20); do systemctl --user is-active -q $U.scope && break; sleep 0.5; done

@@ -1,5 +1,5 @@
 # command | title | folder | executable | desktop categories | MIME types
-ADOBE_APP_CATALOG="$ADOBEWINE_SRC/config/apps.txt"
+ADOBE_APP_CATALOG="$LINDOBE_SRC/config/apps.txt"
 ADOBE_PROGRAM_FILES="$WINEPREFIX/drive_c/Program Files/Adobe"
 
 app_folder() {

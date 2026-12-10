@@ -11,7 +11,7 @@ Problems in Wine itself go to WineHQ; problems in Adobe software go to Adobe.
 
 ## What LinDobe does with your data
 
-- It stores nothing outside `~/.local/share/adobewine`, `~/.config/adobewine` and the
+- It stores nothing outside `~/.local/share/lindobe`, `~/.config/lindobe` and the
   desktop menu entries you ask for.
 - It downloads only Wine, DXVK, vkd3d-proton, nvidia-libs, OpenCL headers, wine-gecko
   and wine-mono, from their official locations, with pinned versions and checksums where

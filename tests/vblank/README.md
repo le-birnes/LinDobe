@@ -13,7 +13,7 @@ x86_64-w64-mingw32-gcc -O1 -o dxgi-vblank.exe dxgi.c -ldxgi -ldxguid
 For a local Wine development test, winegcc also works:
 
 ```sh
-/opt/adobewine/runtime/bin/winegcc -m64 -Wall -Wextra -o /tmp/dxgi-vblank.exe dxgi.c -ldxgi -ldxguid
+/opt/lindobe/runtime/bin/winegcc -m64 -Wall -Wextra -o /tmp/dxgi-vblank.exe dxgi.c -ldxgi -ldxguid
 ```
 
 Run with the same explicit prefix and runtime as the application being tested.

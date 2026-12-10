@@ -18,10 +18,10 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option $1" >&2; exit 1 ;;
   esac
 done
-[ -x "$ADOBEWINE_RUNTIME/bin/wine" ] || { echo "no LinDobe runtime: install the adobewine package or run scripts/build-wine.sh" >&2; exit 1; }
+[ -x "$LINDOBE_RUNTIME/bin/wine" ] || { echo "no LinDobe runtime: install the lindobe package or run scripts/build-wine.sh" >&2; exit 1; }
 for t in winetricks cabextract; do command -v $t >/dev/null || { echo "$t is required (install it from your distribution)" >&2; exit 1; }; done
-DEPS="$ADOBEWINE_HOME/deps"
-ls -d "$DEPS"/dxvk-*/ >/dev/null 2>&1 || "$ADOBEWINE_SRC/scripts/fetch-deps.sh"
+DEPS="$LINDOBE_HOME/deps"
+ls -d "$DEPS"/dxvk-*/ >/dev/null 2>&1 || "$LINDOBE_SRC/scripts/fetch-deps.sh"
 SYS="$WINEPREFIX/drive_c/windows/system32"
 SYS32="$WINEPREFIX/drive_c/windows/syswow64"
 
@@ -29,7 +29,7 @@ SYS32="$WINEPREFIX/drive_c/windows/syswow64"
 # installer's pages stay on "Loading..." without gecko. They are downloaded before the first boot
 # and put where Wine looks for them (~/.cache/wine), so wineboot installs and registers them
 # silently instead of asking in a dialog.
-SHARE="$ADOBEWINE_HOME/cache"
+SHARE="$LINDOBE_HOME/cache"
 WINECACHE="${XDG_CACHE_HOME:-$HOME/.cache}/wine"
 mkdir -p "$SHARE/gecko" "$SHARE/mono" "$WINECACHE"
 get() {  # get <file> <url> <sha256>: a download cut short is fetched again instead of kept
@@ -100,15 +100,15 @@ done
 # After Effects' composition viewers: vkd3d-proton with shared buffers exportable and the CUDA bridge with
 # D3D11 interop (patches-deps), when built with scripts/build-gpu-deps.sh.
 GPU="$DEPS/adobewine-gpu/x64"
-[ -f "$GPU/d3d12core.dll" ] || GPU="$ADOBEWINE_SRC/lib/adobewine-gpu/x64"      # built by the package
+[ -f "$GPU/d3d12core.dll" ] || GPU="$LINDOBE_SRC/lib/adobewine-gpu/x64"      # built by the package
 [ -f "$GPU/d3d12core.dll" ] && cp "$GPU/d3d12core.dll" "$SYS/"
 [ -f "$GPU/d3d11.dll" ] && cp "$GPU/d3d11.dll" "$SYS/"          # DXVK with Intel's device information counter
-if [ -f "$ADOBEWINE_SRC/lib/d3d12.dll" ]; then
-  mv "$SYS/d3d12.dll" "$SYS/d3d12_vkd3d.dll"; cp "$ADOBEWINE_SRC/lib/d3d12.dll" "$SYS/d3d12.dll"
+if [ -f "$LINDOBE_SRC/lib/d3d12.dll" ]; then
+  mv "$SYS/d3d12.dll" "$SYS/d3d12_vkd3d.dll"; cp "$LINDOBE_SRC/lib/d3d12.dll" "$SYS/d3d12.dll"
 elif command -v x86_64-w64-mingw32-gcc >/dev/null; then
   mv "$SYS/d3d12.dll" "$SYS/d3d12_vkd3d.dll"
-  x86_64-w64-mingw32-gcc -O2 -shared -o "$SYS/d3d12.dll" "$ADOBEWINE_SRC/shims/d3d12/d3d12shim.c" \
-      "$ADOBEWINE_SRC/shims/d3d12/d3d12.def" -Wl,--enable-stdcall-fixup
+  x86_64-w64-mingw32-gcc -O2 -shared -o "$SYS/d3d12.dll" "$LINDOBE_SRC/shims/d3d12/d3d12shim.c" \
+      "$LINDOBE_SRC/shims/d3d12/d3d12.def" -Wl,--enable-stdcall-fixup
 else
   echo "note: no MinGW compiler, skipping the d3d12 shim (Adobe AI features may be unavailable)" >&2
 fi
@@ -121,10 +121,10 @@ fi
 # the override would cap them.
 ENVKEY='HKCU\Environment'
 wine reg delete "$ENVKEY" /v VKD3D_FEATURE_LEVEL /f >/dev/null 2>&1 || true
-FL="$ADOBEWINE_SRC/lib/d3d12fl.exe"
-[ -f "$FL" ] || FL="$ADOBEWINE_HOME/d3d12fl.exe"
+FL="$LINDOBE_SRC/lib/d3d12fl.exe"
+[ -f "$FL" ] || FL="$LINDOBE_HOME/d3d12fl.exe"
 if [ ! -f "$FL" ] && command -v x86_64-w64-mingw32-gcc >/dev/null; then
-  x86_64-w64-mingw32-gcc -O2 -o "$FL" "$ADOBEWINE_SRC/tools/d3d12fl/d3d12fl.c"
+  x86_64-w64-mingw32-gcc -O2 -o "$FL" "$LINDOBE_SRC/tools/d3d12fl/d3d12fl.c"
 fi
 if [ -f "$FL" ]; then
   levels="$(env -u VKD3D_FEATURE_LEVEL wine "$FL" 2>/dev/null | tr -d '\r')" && rc=0 || rc=$?
@@ -181,13 +181,13 @@ case "$DPI" in ''|*[!0-9]*) DPI=96 ;; esac
 [ "$DPI" -lt 96 ] && DPI=96; [ "$DPI" -gt 288 ] && DPI=288
 wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d "$DPI" /f >/dev/null
 wine reg add 'HKLM\System\CurrentControlSet\Hardware Profiles\Current\Software\Fonts' /v LogPixels /t REG_DWORD /d "$DPI" /f >/dev/null
-echo "UI scaling: $DPI DPI ($(( DPI * 100 / 96 ))%). Change with: adobewine setup --dpi N"
+echo "UI scaling: $DPI DPI ($(( DPI * 100 / 96 ))%). Change with: lindobe setup --dpi N"
 # Adobe apps lay out some dialogs wrongly at scales between the 50% steps (also on Windows): at 125% or 140%,
 # After Effects cuts the last line off its alerts. 100%, 150% and 200% are fine.
 if [ $(( DPI % 48 )) -ne 0 ]; then
     lo=$(( DPI / 48 * 48 )); [ "$lo" -lt 96 ] && lo=96
     echo "  Note: $DPI is between the 50% steps. Adobe dialogs can cut off their last line of text at such scales;"
-    echo "  if you see that, use adobewine setup --dpi $lo or --dpi $(( lo + 48 ))."
+    echo "  if you see that, use lindobe setup --dpi $lo or --dpi $(( lo + 48 ))."
 fi
 
 # Fonts from your own Windows installation (Segoe UI and friends).
@@ -200,23 +200,23 @@ elif ! ls "$WINEPREFIX/drive_c/windows/Fonts/"segoeui.ttf >/dev/null 2>&1; then
   # FontSubstitutes, and Photoshop's menu bar hangs the UI without that family.
   mapfile -t selawik < <(fc-list -f '%{file}\n' :family=Selawik 2>/dev/null)
   if [ "${#selawik[@]}" -gt 0 ] &&
-     python3 "$ADOBEWINE_SRC/scripts/selawik-as-segoe.py" "$WINEPREFIX/drive_c/windows/Fonts" "${selawik[@]}" >/dev/null; then
+     python3 "$LINDOBE_SRC/scripts/selawik-as-segoe.py" "$WINEPREFIX/drive_c/windows/Fonts" "${selawik[@]}" >/dev/null; then
     echo "note: no Windows fonts given; Segoe UI was made from Selawik." >&2
   else
     echo "note: Segoe UI is missing. Run again with --windows-fonts <your Windows Fonts folder>," >&2
     echo "      or install the Selawik fonts and run setup again." >&2
   fi
 fi
-"$ADOBEWINE_SRC/scripts/register-fonts.sh"
-# ADOBEWINE_LINK_DLLS=1 (the Flatpak sets it): Wine's own DLLs in system32/syswow64 become links to the runtime
+"$LINDOBE_SRC/scripts/register-fonts.sh"
+# LINDOBE_LINK_DLLS=1 (the Flatpak sets it): Wine's own DLLs in system32/syswow64 become links to the runtime
 # instead of copies, as Proton does (about 1.8 GB less per prefix). Only files identical to the runtime's are
 # linked, so DXVK, vkd3d-proton, nvidia-libs and winetricks' native DLLs stay real files. Meant for a runtime
 # nobody writes to (the Flatpak's /app); after a runtime update the links simply point at the new files.
-if [ "${ADOBEWINE_LINK_DLLS:-0}" = 1 ]; then
+if [ "${LINDOBE_LINK_DLLS:-0}" = 1 ]; then
   wineserver -w
   n=0
   for pair in "system32:x86_64-windows" "syswow64:i386-windows"; do
-    dst="$WINEPREFIX/drive_c/windows/${pair%%:*}" src="$ADOBEWINE_RUNTIME/lib/wine/${pair##*:}"
+    dst="$WINEPREFIX/drive_c/windows/${pair%%:*}" src="$LINDOBE_RUNTIME/lib/wine/${pair##*:}"
     for f in "$src"/*; do
       t="$dst/${f##*/}"
       # Microsoft's VC++ redistributable replaces these. A link into read-only /app makes it fail (error 1603),

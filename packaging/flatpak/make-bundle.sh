@@ -5,7 +5,7 @@
 #   packaging/flatpak/make-bundle.sh [build-dir] [repo-dir]     (STATE_DIR=... keeps the build cache elsewhere)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-ID=io.github.le_birnes.AdobeWine
+ID=io.github.le_birnes.LinDobe
 BUILD="${1:-build-flatpak}" REPO="${2:-flatpak-repo}"
 ver="$(cat VERSION)"
 # Every build command must be text: YAML reads an unquoted ": " as a mapping, and flatpak-builder skips it silently.

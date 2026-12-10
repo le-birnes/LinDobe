@@ -3,7 +3,7 @@
 **An Adobe adapter for Wine on Linux: run Photoshop, Illustrator, Premiere Pro, Lightroom, Acrobat and more.**
 
 LinDobe was called AdobeWine until November 2026. The project was renamed to avoid using a trademarked name. It's an independent project, not made by or affiliated with Adobe.
-The `adobewine` command, package names and Flatpak ID keep their old spelling for now, so current installs keep working.
+The `lindobe` command, package names and Flatpak ID keep their old spelling for now, so current installs keep working.
 
 Hi, and welcome! Thanks for stopping by.
 
@@ -16,7 +16,7 @@ AI was used as a tool to build it, and we say so plainly: see [Why this exists](
 **See it in action:** [a short showreel (1:24)](https://youtu.be/3Vbzt4cGSQQ), made entirely in these apps on
 Linux, from the painting to the final export.
 
-> **Still early (0.6.13).** LinDobe is built and tested day to day on one Arch-based laptop (CachyOS, NVIDIA RTX
+> **Still early (0.7.0).** LinDobe is built and tested day to day on one Arch-based laptop (CachyOS, NVIDIA RTX
 > 4070). The installer also runs on Fedora, Ubuntu, Debian, Linux Mint, openSUSE and others, but those have had less
 > real-world use. If you try it, please tell us how it went, good or bad: it really helps.
 
@@ -81,9 +81,9 @@ Details for each app: [docs/STATUS.md](docs/STATUS.md).
 - **Arch Linux, CachyOS, EndeavourOS, Manjaro, Garuda:** download the package and install it, on the platform LinDobe is developed on:
 
   ```sh
-  curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.6.1/adobewine-0.6.1-1-x86_64.pkg.tar.zst
-  sudo pacman -U adobewine-0.6.1-1-x86_64.pkg.tar.zst
-  adobewine setup
+  curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.7.0/lindobe-0.7.0-1-x86_64.pkg.tar.zst
+  sudo pacman -U lindobe-0.7.0-1-x86_64.pkg.tar.zst
+  lindobe setup
   ```
 
   Then see [docs/INSTALL-ARCH.md](docs/INSTALL-ARCH.md). The AUR packages are still waiting for registration.

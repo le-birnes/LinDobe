@@ -19,15 +19,15 @@ have can be debugged. **Reports are opt-in and you see each one before it is sen
 Your user name and host name; your home folder path and file names in it (shown as
 `~/<path>`); Windows user folders (`C:\users\<user>`); e-mail and IP addresses;
 anything that looks like an access token, bearer header, cookie, password or Adobe ID.
-The report is a plain Markdown file in `~/.local/share/adobewine/reports/`, so you can
+The report is a plain Markdown file in `~/.local/share/lindobe/reports/`, so you can
 read and edit it before sending.
 
 ## Sending
 
 ```sh
-adobewine report                             # newest log
-adobewine report --note "exported a 4K H.264 file, it froze at 80 %"
-adobewine report --log ~/.local/share/adobewine/logs/premiere-20261005-101500.log
+lindobe report                             # newest log
+lindobe report --note "exported a 4K H.264 file, it froze at 80 %"
+lindobe report --log ~/.local/share/lindobe/logs/premiere-20261005-101500.log
 ```
 
 - With the GitHub CLI logged in (`gh auth login`), the report is filed as an issue
@@ -37,7 +37,7 @@ adobewine report --log ~/.local/share/adobewine/logs/premiere-20261005-101500.lo
 
 ## Automatic reports after crashes
 
-`~/.config/adobewine/config` sets what happens when an app crashes:
+`~/.config/lindobe/config` sets what happens when an app crashes:
 
 ```sh
 REPORTS=ask    # default: offer a report in the terminal, or a desktop notification

@@ -1,0 +1,79 @@
+DXVK threads: protect the thread handle from stray closes, and never throw from join.
+
+After Effects 2027 terminated once in ~60 scripted runs on the laptop (2026-12-10, no debugger attached):
+"terminate called after throwing an instance of 'std::system_error' what(): Joining thread failed: Invalid argument",
+right after "Presenter: released 2 swapchains of destroyed windows". dxvk::thread::join throws when
+WaitForSingleObjectEx returns WAIT_FAILED, i.e. the thread handle is no longer valid; join runs in destructors
+(~Presenter joins its frame thread), so the throw ends the process. The handle can only go bad through a CloseHandle
+of the same number elsewhere in the process (a double close: the number had been handed out again to DXVK).
+
+Each DXVK thread handle is now made HANDLE_FLAG_PROTECT_FROM_CLOSE (cleared again in ~ThreadData), so a stray close
+fails instead of taking it. If the wait still fails, join logs the handle and thread id and waits on a handle opened
+by thread id instead of throwing.
+
+Unproven as the cause: not reproduced in 31 runs since (a kernelbase build logging every refused close of a protected
+handle, with its caller, logged none). Defensive: it turns a process abort into an error line.
+---
+diff --git a/src/util/thread.cpp b/src/util/thread.cpp
+index 7e85b9f..daa9a0f 100644
+--- a/src/util/thread.cpp
++++ b/src/util/thread.cpp
+@@ -2,6 +2,8 @@
+ 
+ #include "thread.h"
+ #include "util_likely.h"
++#include "log/log.h"
++#include "util_string.h"
+ 
+ #ifdef _WIN32
+ 
+@@ -17,6 +19,11 @@ namespace dxvk {
+       delete m_data;
+       throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "Failed to create thread");
+     }
++
++    // AdobeWine: After Effects lost a thread handle to a stray CloseHandle (a double close elsewhere in the process
++    // whose handle number DXVK had been given again); the join in a destructor then threw and the process
++    // terminated ("Joining thread failed: Invalid argument"). A protected handle survives such a close.
++    SetHandleInformation(m_data->handle, HANDLE_FLAG_PROTECT_FROM_CLOSE, HANDLE_FLAG_PROTECT_FROM_CLOSE);
+   }
+ 
+ 
+@@ -33,8 +40,18 @@ namespace dxvk {
+     if (get_id() == this_thread::get_id())
+       throw std::system_error(std::make_error_code(std::errc::resource_deadlock_would_occur), "Cannot join current thread");
+ 
+-    if(::WaitForSingleObjectEx(m_data->handle, INFINITE, FALSE) == WAIT_FAILED)
+-      throw std::system_error(std::make_error_code(std::errc::invalid_argument), "Joining thread failed");
++    if (::WaitForSingleObjectEx(m_data->handle, INFINITE, FALSE) == WAIT_FAILED) {
++      // AdobeWine: the handle went bad under us. Wait by thread id instead of throwing from a destructor.
++      DWORD error = GetLastError();
++      HANDLE fresh = ::OpenThread(SYNCHRONIZE, FALSE, m_data->id);
++      Logger::err(str::format("thread::join: wait on handle ", m_data->handle, " (thread ", std::hex, m_data->id,
++        ") failed, error ", std::dec, error, "; ", fresh ? "waiting by thread id" : "thread already gone"));
++
++      if (fresh) {
++        ::WaitForSingleObjectEx(fresh, INFINITE, FALSE);
++        ::CloseHandle(fresh);
++      }
++    }
+ 
+     detach();
+   }
+diff --git a/src/util/thread.h b/src/util/thread.h
+index ae6f01d..e1b7104 100644
+--- a/src/util/thread.h
++++ b/src/util/thread.h
+@@ -38,8 +38,11 @@ namespace dxvk {
+     : proc(std::move(proc_)) { }
+ 
+     ~ThreadData() {
+-      if (handle)
++      if (handle) {
++        // AdobeWine: the handle is protected from stray closes (see thread::thread)
++        SetHandleInformation(handle, HANDLE_FLAG_PROTECT_FROM_CLOSE, 0);
+         CloseHandle(handle);
++      }
+     }
+ 
+     HANDLE                handle = nullptr;

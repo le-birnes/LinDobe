@@ -10,7 +10,7 @@ Build with Wine's SDK headers (the MinGW C DirectComposition headers do not
 provide the required interfaces):
 
 ```sh
-/opt/adobewine/runtime/bin/winegcc -m64 -O1 -Wall -Werror \
+/opt/lindobe/runtime/bin/winegcc -m64 -O1 -Wall -Werror \
   -o /tmp/dirty-composition.exe tests/dxgi/dirty-composition.c \
   -ld3d11 -ldxgi -ldxguid -luuid -lgdi32 -luser32
 ```

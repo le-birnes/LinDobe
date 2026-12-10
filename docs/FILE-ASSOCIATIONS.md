@@ -1,6 +1,6 @@
 # Native file associations
 
-Run `adobewine launchers` after updating LinDobe to refresh file associations and
+Run `lindobe launchers` after updating LinDobe to refresh file associations and
 application-menu entries. It needs `shared-mime-info` (`update-mime-database`)
 and `desktop-file-utils` (`update-desktop-database`).
 
@@ -10,10 +10,10 @@ After Effects had an empty `MimeType` entry. InDesign listed
 `application/x-indesign`, but LinDobe supplied no rules recognizing its extensions.
 The same missing definitions affected other native project and session formats.
 
-`config/adobewine.xml` supplies the extension rules; `config/apps.txt` declares
+`config/lindobe.xml` supplies the extension rules; `config/apps.txt` declares
 the handlers. The launcher installer registers the XML in
-`$XDG_DATA_HOME/mime/packages/adobewine.xml` (normally
-`~/.local/share/mime/packages/adobewine.xml`) and refreshes both databases.
+`$XDG_DATA_HOME/mime/packages/lindobe.xml` (normally
+`~/.local/share/mime/packages/lindobe.xml`) and refreshes both databases.
 Uppercase extensions work too. Entries are generated only for installed apps.
 
 New types declare themed generic icons: video for After Effects, Premiere and
@@ -45,7 +45,7 @@ manager's **Open With** command. Do not associate a generic type such as
 `text/plain` or `application/zip` with an Adobe app to open its projects: that
 would also affect unrelated text files or archives.
 
-`adobewine launchers --remove` removes LinDobe's desktop entries and XML, then
+`lindobe launchers --remove` removes LinDobe's desktop entries and XML, then
 refreshes both databases. It preserves other MIME packages and user preferences.
 
 ## Verification

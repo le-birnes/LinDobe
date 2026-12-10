@@ -31,6 +31,6 @@ python3 scripts/extract-app-icon.py '/path/to/Application.exe' /tmp/application-
 ```
 
 Compare the output to the application's default icon. To exercise the full
-launcher generator, set `XDG_DATA_HOME` and `ADOBEWINE_HOME` to disposable
+launcher generator, set `XDG_DATA_HOME` and `LINDOBE_HOME` to disposable
 directories and `WINEPREFIX` to the existing prefix. Run twice and compare the
 PNG hashes to check regeneration. Do not commit extracted Adobe icons.
