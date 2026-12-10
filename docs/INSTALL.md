@@ -44,7 +44,7 @@ You need:
   Microsoft's open fallback font Selawik if your distribution has it installed.
 
 Nothing is installed system-wide. The Wine build, the downloads and the Windows prefix all
-live in `~/.local/share/adobewine` (change it with the `ADOBEWINE_HOME` variable).
+live in `~/.local/share/lindobe` (change it with the `LINDOBE_HOME` variable).
 
 ## 1. Install the build tools
 
@@ -102,13 +102,13 @@ These lines are checked automatically in clean containers (`tests/distro/check.s
 
 ### Prebuilt runtime (experimental outside Arch)
 
-Each release has `adobewine-<version>-x86_64.tar.zst`, built on Arch Linux. It contains
-`/opt/adobewine` (the Wine runtime plus the scripts). On other distributions with a
+Each release has `lindobe-<version>-x86_64.tar.zst`, built on Arch Linux. It contains
+`/opt/lindobe` (the Wine runtime plus the scripts). On other distributions with a
 recent glibc it may work:
 
 ```sh
-sudo tar -C / -xf adobewine-0.6.13-x86_64.tar.zst   # from the latest release
-sudo ln -sf /opt/adobewine/bin/adobewine /usr/local/bin/adobewine
+sudo tar -C / -xf lindobe-0.7.0-x86_64.tar.zst   # from the latest release
+sudo ln -sf /opt/lindobe/bin/lindobe /usr/local/bin/lindobe
 ```
 
 This has been tested on Debian 13, Ubuntu 24.04, Fedora 42 and openSUSE Tumbleweed: Wine
@@ -117,7 +117,7 @@ links Wine's FFmpeg media decoder (`winedmo`) against Arch's current FFmpeg (lib
 which those distributions do not ship yet, so video import uses Wine's GStreamer path instead. For video
 work outside Arch, building from source (below) is the better choice.
 
-If `adobewine setup` fails with missing-library or glibc errors, build from source instead.
+If `lindobe setup` fails with missing-library or glibc errors, build from source instead.
 
 ## 2. Get LinDobe and build it
 
@@ -130,19 +130,19 @@ scripts/build-wine.sh          # 20-60 minutes the first time
 If GitHub is unreachable, the same repository is mirrored at `https://ferrarivoz.com/git/AdobeWine.git`.
 
 The script downloads Wine 11.20, applies the patches in `patches/` and installs the
-result into `~/.local/share/adobewine/runtime`. Later runs are much faster when
+result into `~/.local/share/lindobe/runtime`. Later runs are much faster when
 `ccache` is installed.
 
-Put the `adobewine` command on your PATH:
+Put the `lindobe` command on your PATH:
 
 ```sh
-mkdir -p ~/.local/bin && ln -sf "$PWD/bin/adobewine" ~/.local/bin/adobewine
+mkdir -p ~/.local/bin && ln -sf "$PWD/bin/lindobe" ~/.local/bin/lindobe
 ```
 
 ## 3. Create the prefix
 
 ```sh
-adobewine setup --windows-fonts /mnt/windows/Windows/Fonts
+lindobe setup --windows-fonts /mnt/windows/Windows/Fonts
 ```
 
 This downloads DXVK, vkd3d-proton and (on NVIDIA) nvidia-libs, checks their checksums,
@@ -157,7 +157,7 @@ Download the Creative Cloud installer from Adobe
 (<https://www.adobe.com/download/creative-cloud>), then:
 
 ```sh
-adobewine run ~/Downloads/Creative_Cloud_Set-Up.exe
+lindobe run ~/Downloads/Creative_Cloud_Set-Up.exe
 ```
 
 The web installer works since 0.2.0. If its window still stays white for you, use Adobe's
@@ -167,8 +167,8 @@ Sign in with your Adobe account when the installer asks. If the sign-in window s
 blank or white, close it and run:
 
 ```sh
-adobewine fix-signin
-adobewine cc
+lindobe fix-signin
+lindobe cc
 ```
 
 `fix-signin` makes Adobe's sign-in library use its Internet Explorer-based window instead
@@ -181,14 +181,14 @@ In the Creative Cloud window, open **Apps** and install the apps you want (Photo
 Illustrator, Premiere Pro, Audition, Media Encoder). Then:
 
 ```sh
-adobewine launchers        # adds them to your desktop's application menu
-adobewine photoshop        # or illustrator, premiere, audition, encoder, cc
+lindobe launchers        # adds them to your desktop's application menu
+lindobe photoshop        # or illustrator, premiere, audition, encoder, cc
 ```
 
-`adobewine launchers` also registers native project and session
+`lindobe launchers` also registers native project and session
 [file associations](FILE-ASSOCIATIONS.md), preserving your default-application preferences.
 
-To close everything cleanly (the apps may ask to save): `adobewine off`.
+To close everything cleanly (the apps may ask to save): `lindobe off`.
 
 ## Updating LinDobe
 
@@ -196,14 +196,40 @@ To close everything cleanly (the apps may ask to save): `adobewine off`.
 cd LinDobe && git pull && scripts/build-wine.sh
 ```
 
-Your prefix and installed apps stay as they are. Run `adobewine setup` again if the release
+Your prefix and installed apps stay as they are. Run `lindobe setup` again if the release
 notes say so.
+
+## Coming from LinDobe 0.6 or earlier
+
+LinDobe 0.7 renamed what still said AdobeWine. Your prefix, your installed Adobe apps and your sign-in stay;
+nothing has to be set up again.
+
+- The command is now `lindobe`. `adobewine` still works.
+- Your data moves from `~/.local/share/adobewine` to `~/.local/share/lindobe` the first time LinDobe 0.7 runs.
+  That is a rename on the same disk, so it takes no time, and a link is left at the old place.
+- Settings: `LINDOBE_HOME`, `LINDOBE_NVIDIA_OFFLOAD` and the other `LINDOBE_*` variables replace the
+  `ADOBEWINE_*` ones, which are still read. `~/.config/adobewine/config` is still read until you make
+  `~/.config/lindobe/config`.
+- Menu entries are written again under the new names when you next open an app.
+- **Arch package:** `lindobe` replaces `adobewine` (and `lindobe-bin` replaces `adobewine-bin`):
+  `sudo pacman -U lindobe-0.7.0-1-x86_64.pkg.tar.zst` asks "Remove adobewine?": answer `y`.
+- **Prebuilt tarball:** it now unpacks to `/opt/lindobe`. Remove the old one with `sudo rm -rf /opt/adobewine`,
+  and point your link at the new launcher:
+  `sudo ln -sf /opt/lindobe/bin/lindobe /usr/local/bin/lindobe`.
+- **Flatpak:** the app ID is now `io.github.le_birnes.LinDobe`. Install the new CCINSTALLER.flatpak as
+  usual. It uses the old app's data where it is, so it starts signed in with your apps installed. Then remove
+  the old app and **keep its data**, because the new app uses it:
+  `flatpak uninstall --user io.github.le_birnes.AdobeWine` (do not add `--delete-data`; in an app store, do not
+  tick "delete data"). Optional, if you want the data under the new name: with both apps closed,
+  `mv ~/.var/app/io.github.le_birnes.AdobeWine ~/.var/app/io.github.le_birnes.LinDobe` before you first open
+  the new app.
 
 ## Uninstalling
 
 ```sh
-adobewine off
-adobewine launchers --remove
-rm -rf ~/.local/share/adobewine     # removes the prefix, including the installed Adobe apps
-rm ~/.local/bin/adobewine
+lindobe off
+lindobe launchers --remove
+rm -rf ~/.local/share/lindobe     # removes the prefix, including the installed Adobe apps
+rm -f ~/.local/share/adobewine    # the link left by the move from 0.6, if you had it
+rm ~/.local/bin/lindobe
 ```

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.le_birnes.AdobeWine</id>
+  <id>io.github.le_birnes.LinDobe</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LGPL-2.1-or-later</project_license>
   <name>LinDobe</name>
@@ -12,12 +12,16 @@
     <p>LinDobe contains no Adobe software and is not affiliated with or endorsed by Adobe. A Creative Cloud
       subscription is required.</p>
   </description>
-  <launchable type="desktop-id">io.github.le_birnes.AdobeWine.desktop</launchable>
+  <replaces>
+    <id>io.github.le_birnes.AdobeWine</id>
+  </replaces>
+  <launchable type="desktop-id">io.github.le_birnes.LinDobe.desktop</launchable>
   <url type="homepage">https://github.com/le-birnes/LinDobe</url>
   <url type="bugtracker">https://github.com/le-birnes/LinDobe/issues</url>
   <developer id="io.github.le_birnes"><name>LinDobe contributors</name></developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.7.0" date="2026-12-10"/>
     <release version="0.6.13" date="2026-12-10"/>
     <release version="0.6.12" date="2026-12-07"/>
     <release version="0.6.11" date="2026-12-07"/>

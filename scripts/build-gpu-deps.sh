@@ -5,7 +5,7 @@
 # Needs git, python3 (meson and ninja go into a venv), mingw-w64, glslang and winegcc (Wine >= 10 headers).
 set -e
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-DEPS=${1:-${ADOBEWINE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/adobewine}/deps}
+DEPS=${1:-${LINDOBE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/lindobe}/deps}
 SRC=$DEPS/src
 OUT=$DEPS/adobewine-gpu/x64
 mkdir -p "$SRC" "$OUT"

@@ -3,16 +3,16 @@
 # them share the prefix's one Wine server, and the server signals each Wine thread by the number its own sandbox
 # gave it. From a second sandbox those numbers point at unrelated processes: a second app launch could stop the
 # first sandbox's Wine server or leave it stuck (#63). So the first sandbox that runs Wine for a prefix hosts it:
-# it keeps a small broker that runs later "adobewine ..." commands from other sandboxes in this one. They are
+# it keeps a small broker that runs later "lindobe ..." commands from other sandboxes in this one. They are
 # handed over through a FIFO in /tmp/.wine-<uid> (shared by the app's sandboxes, private to the user), and their
 # output and exit code come back to the sandbox that asked.
 #
-# Sourced by bin/adobewine after "cmd" is set and before it runs anything. Outside the Flatpak it does nothing.
+# Sourced by bin/lindobe after "cmd" is set and before it runs anything. Outside the Flatpak it does nothing.
 
 aw_host_dir() {  # per prefix, named like Wine's own server directory
   local key
   key=$(stat -c '%d-%i' "$WINEPREFIX" 2>/dev/null | awk -F- '{printf "%x-%x", $1, $2}') || return 1
-  [ -n "$key" ] && echo "/tmp/.wine-$(id -u)/adobewine-$key"
+  [ -n "$key" ] && echo "/tmp/.wine-$(id -u)/lindobe-$key"
 }
 
 aw_server_state() {  # prints none | here | elsewhere for the prefix's Wine server
@@ -39,9 +39,9 @@ PY
 }
 
 # Environment worth carrying to the host: Wine and LinDobe settings the user may set per launch.
-aw_env_names() { compgen -e | grep -E '^(WINEDEBUG|WINEDLLOVERRIDES|WINE_[A-Z0-9_]+|ADOBEWINE_[A-Z0-9_]+|DXVK_[A-Z0-9_]+|VKD3D_[A-Z0-9_]+|REPORTS|LANG|LC_[A-Z]+)$' | grep -vE '^(ADOBEWINE_SRC|ADOBEWINE_RUNTIME)$'; }
+aw_env_names() { compgen -e | grep -E '^(WINEDEBUG|WINEDLLOVERRIDES|WINE_[A-Z0-9_]+|LINDOBE_[A-Z0-9_]+|DXVK_[A-Z0-9_]+|VKD3D_[A-Z0-9_]+|REPORTS|LANG|LC_[A-Z]+)$' | grep -vE '^(LINDOBE_SRC|LINDOBE_RUNTIME)$'; }
 
-aw_forward() {  # hand "adobewine $@" to the host sandbox; exits with its exit code
+aw_forward() {  # hand "lindobe $@" to the host sandbox; exits with its exit code
   local dir="$1"; shift
   local req rc=1 names
   req=$(mktemp -d "$dir/req.XXXXXX") || return 1
@@ -77,7 +77,7 @@ aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gon
         # shellcheck disable=SC1091
         [ -f "$req/env" ] && source "$req/env"
         mapfile -d '' argv < "$req/argv"
-        ADOBEWINE_HOSTED=1 "$ADOBEWINE_SRC/bin/adobewine" "${argv[@]}" > "$req/out" 2>&1 < /dev/null
+        LINDOBE_HOSTED=1 "$LINDOBE_SRC/bin/lindobe" "${argv[@]}" > "$req/out" 2>&1 < /dev/null
         echo $? > "$req/rc.tmp" && mv "$req/rc.tmp" "$req/rc"
       ) &
       continue
@@ -93,7 +93,7 @@ aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gon
   done
 }
 
-if [ -e /.flatpak-info ] && [ -z "${ADOBEWINE_HOSTED:-}" ] && command -v python3 >/dev/null; then
+if [ -e /.flatpak-info ] && [ -z "${LINDOBE_HOSTED:-}" ] && command -v python3 >/dev/null; then
   case "$cmd" in
     setup|launchers|report|shell|fix-signin|""|-h|--help|__broker) ;;
     *)
@@ -108,10 +108,10 @@ if [ -e /.flatpak-info ] && [ -z "${ADOBEWINE_HOSTED:-}" ] && command -v python3
           case "$(aw_server_state)" in
             elsewhere)
               echo "Wine for this prefix is running in another LinDobe sandbox that cannot take over this command." >&2
-              echo "Close the other app first, or run: flatpak kill ${FLATPAK_ID:-io.github.le_birnes.AdobeWine}" >&2 ;;
+              echo "Close the other app first, or run: flatpak kill ${FLATPAK_ID:-io.github.le_birnes.LinDobe}" >&2 ;;
             *)  # become the host: the broker lives in this sandbox while Wine runs here
               [ -p "$aw_dir/requests" ] || mkfifo "$aw_dir/requests"
-              setsid -f "$ADOBEWINE_SRC/bin/adobewine" __broker "$aw_dir" > /dev/null 2>&1 < /dev/null 8>&-
+              setsid -f "$LINDOBE_SRC/bin/lindobe" __broker "$aw_dir" > /dev/null 2>&1 < /dev/null 8>&-
               for _ in $(seq 20); do aw_broker_alive "$aw_dir" && break; sleep 0.1; done ;;
           esac
         fi

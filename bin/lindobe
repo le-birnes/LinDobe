@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# LinDobe launcher.
+#   lindobe setup [--windows-fonts DIR] [--dpi N]  create or refresh the Wine prefix (run once)
+#   lindobe <app> [files...]              open a supported Adobe app
+#   lindobe run <program.exe> [args...]     run any Windows program in the LinDobe prefix
+#   lindobe off [--force]                   close the Adobe apps like their close button, then stop Wine
+#   lindobe fix-signin                      use the built-in browser for Adobe sign-in (see docs)
+#   lindobe launchers [--remove]            add the installed apps to the desktop menu
+#   lindobe report [--note "..."]           send a problem report (you see it first)
+#   lindobe winecfg|regedit|shell           Wine tools for this prefix
+source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
+source "$LINDOBE_SRC/bin/app-catalog.sh"
+use_ie_licensing() {  # Adobe's Chromium licensing window draws nothing under Wine; without it Adobe uses the IE one
+  local f r=1
+  for f in "$WINEPREFIX/drive_c/Program Files"*"/Common Files/Adobe/Adobe Desktop Common/NGL/adobe_licensing_wf.exe"; do
+    [ -f "$f" ] && mv -f "$f" "$f.disabled" && r=0
+  done
+  return $r
+}
+photoshop_wintab() {  # Photoshop reads a pen through WinTab (pressure) only with "UseSystemStylus 0"; with Windows
+  # Ink, its default, a pen under Wine draws without pressure. Added unless the user has their own line. From Neutron
+  # (ensure_photoshop_wintab, LGPL-2.1), measured there on a Cintiq 22HD.
+  local name="$1" u f
+  for u in "$WINEPREFIX/drive_c/users/"*/; do
+    [ "$(basename "$u")" = Public ] && continue
+    f="$u/AppData/Roaming/Adobe/$name/$name Settings/PSUserConfig.txt"
+    grep -qiE '^[[:space:]]*UseSystemStylus\b' "$f" 2>/dev/null && continue
+    mkdir -p "$(dirname "$f")" || continue
+    { [ -s "$f" ] && [ -n "$(tail -c1 "$f")" ] && printf '\r\n'
+      printf '# LinDobe: read the pen through WinTab (pressure, tilt, eraser)\r\nUseSystemStylus 0\r\n'; } >> "$f"
+  done
+}
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+# Flatpak: run every Wine command of a prefix in one sandbox (forwards to it, or becomes it).
+source "$LINDOBE_SRC/bin/sandbox-host.sh"
+case "$cmd" in
+  run)         exe="$1"; shift ;;
+  setup)       exec "$LINDOBE_SRC/scripts/setup-prefix.sh" "$@" ;;
+  launchers)   exec "$LINDOBE_SRC/scripts/install-launchers.sh" "$@" ;;
+  report)      exec "$LINDOBE_SRC/scripts/report.sh" "$@" ;;
+  winecfg|regedit) exec wine "$cmd" ;;
+  shell)       exec bash --rcfile <(echo "source '$LINDOBE_SRC/bin/env.sh'; PS1='(lindobe) \\w \$ '") ;;
+  off)
+    # The server leaves once its last process is gone: server_running asks whether it still holds the prefix's lock.
+    lock="/tmp/.wine-$(id -u)/$(stat -c 'server-%d-%i' "$WINEPREFIX" 2>/dev/null | awk -F- '{printf "server-%x-%x", $2, $3}')/lock"
+    server_running() {
+      [ -e "$lock" ] || return 1
+      command -v python3 >/dev/null || return 1   # no way to ask; trust wineserver -k as before
+      python3 - "$lock" <<'PY'
+import fcntl, os, struct, sys
+try: fd = os.open(sys.argv[1], os.O_RDWR)
+except OSError: sys.exit(1)
+fl = fcntl.fcntl(fd, fcntl.F_GETLK, struct.pack('hhqqi4x', fcntl.F_WRLCK, 0, 0, 1, 0))
+sys.exit(0 if struct.unpack('hhqqi4x', fl)[0] == fcntl.F_WRLCK else 1)
+PY
+    }
+    wait_server_gone() { for _ in $(seq "$1"); do server_running || return 0; sleep 0.5; done; ! server_running; }
+    if command -v python3 >/dev/null && ! server_running; then echo "All LinDobe processes stopped."; exit 0; fi
+
+    if [ "${1:-}" != --force ]; then
+      W="$LINDOBE_SRC/lib/winclose.exe"
+      [ -f "$W" ] || W="$LINDOBE_HOME/winclose.exe"
+      [ -f "$W" ] || x86_64-w64-mingw32-gcc -O2 -o "$W" "$LINDOBE_SRC/tools/winclose/winclose.c"
+      declare -A close_names=()
+      while IFS='|' read -r command _ _ program _; do
+        [ "$command" = cc ] && continue
+        name="${program##*/}"
+        [ -n "$name" ] && close_names["${name,,}"]="$name"
+      done < "$ADOBE_APP_CATALOG"
+      # Every Wine command waits for the prefix's startup to finish. When an app's exit took Wine's
+      # services down with it, a new command starts a fresh startup that never finishes, and each later
+      # command waits five minutes. So each one gets a time limit; if Wine does not answer, stop it at once.
+      responsive=1
+      if [ "${#close_names[@]}" -gt 0 ]; then
+        timeout 30 wine "$W" "${close_names[@]}" >/dev/null 2>&1; [ $? = 124 ] && responsive=0
+        apps=$(printf '%s\n' "${close_names[@]}" | sed 's/[][\.^$*+?(){}|]/\\&/g' | paste -sd '|')
+        apps="^($apps)"
+        open_apps() { local out; out=$(timeout 15 wine tasklist 2>/dev/null); [ $? = 124 ] && return 2
+                      grep -qiE "$apps" <<<"$out"; }
+        for _ in $(seq 60); do
+          [ $responsive = 1 ] || break
+          open_apps; r=$?
+          [ $r = 2 ] && responsive=0
+          [ $r = 0 ] || break
+          sleep 1
+        done
+        if [ $responsive = 1 ] && open_apps; then
+          echo "An Adobe app is still open (maybe asking to save). Close it, or run: lindobe off --force"; exit 1
+        fi
+      fi
+      [ $responsive = 1 ] || echo "Wine is not responding; stopping it."
+    fi
+    # `wineserver -k` ends every Wine process without running any Windows code, so it works even when Wine
+    # is stuck. From another Flatpak sandbox (its own pid namespace) the server's pid reads as 0; LinDobe's
+    # wineserver then asks through a control FIFO in the server's directory (patch 0195, #63).
+    wineserver -k 2>/dev/null
+    if ! wait_server_gone 20; then
+      timeout 30 wineboot --kill --shutdown >/dev/null 2>&1
+      wait_server_gone 20
+    fi
+    if server_running; then
+      if [ -n "${FLATPAK_ID:-}" ]; then echo "Wine is still running in this prefix. Stop it with: flatpak kill $FLATPAK_ID"
+      else echo "Wine is still running in this prefix. Stop it with: wineserver -k"; fi
+      exit 1
+    fi
+    echo "All LinDobe processes stopped."; exit 0 ;;
+  fix-signin)
+    # Adobe's licensing window comes in two flavours; the Chromium one does not draw under
+    # Wine, the Internet Explorer engine one does. Renaming the Chromium helper makes Adobe's
+    # sign-in library fall back to the IE one. Your sign-in and licence are unchanged.
+    use_ie_licensing && echo "done" || echo "nothing to do (helper not present or already renamed)"
+    exit 0 ;;
+  ""|-h|--help)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    printf 'Apps: %s\n' "$(cut -d'|' -f1 "$ADOBE_APP_CATALOG" | paste -sd '|')"
+    exit 0 ;;
+  *)
+    exe=
+    while IFS='|' read -r command _ folder program _; do
+      [ "$cmd" = "$command" ] || continue
+      folder="$(app_folder "$folder")"
+      path="$folder/$program"
+      [ "$cmd" = photoshop ] && photoshop_wintab "$folder"
+      exe="C:\\Program Files\\Adobe\\${path//\//\\}"
+      break
+    done < "$ADOBE_APP_CATALOG"
+    if [ -z "$exe" ]; then
+      echo "unknown command: $cmd (try lindobe --help)" >&2
+      exit 1
+    fi ;;
+esac
+# Creative Cloud restores the helper when it updates itself, so this runs at every start.
+use_ie_licensing || true
+# Menu entries made by LinDobe 0.6 and earlier run the old command and paths: write them again under the new names.
+ls "${XDG_DATA_HOME:-$HOME/.local/share}"/applications/adobewine-*.desktop >/dev/null 2>&1 &&
+  { "$LINDOBE_SRC/scripts/install-launchers.sh" >/dev/null 2>&1 & }
+# Linux paths (from a file manager or a .desktop %F) become Windows paths.
+args=()
+for a in "$@"; do
+  if [ -e "$a" ]; then args+=("Z:$(realpath "$a" | sed 's|/|\\|g')"); else args+=("$a"); fi
+done
+# Creative Cloud (Chromium): with GPU vsync a page change can stay off screen until a repaint.
+[ "$cmd" = cc ] && args=(--disable-gpu-vsync "${args[@]}")
+# An app that "closed" but did not exit (no window, process still there) would take this launch
+# through its single-instance check and nothing would open. Only windowless processes need
+# the 10 s exit grace period; a running app should receive new files immediately.
+app_windows() {
+  python3 -c "
+import sys
+from Xlib import display
+d = display.Display()
+n = 0
+for w in d.screen().root.query_tree().children:
+    try:
+        c = w.get_wm_class()
+        n += bool(c and c[1].lower() == sys.argv[1].lower() and w.get_attributes().map_state == 2)
+    except Exception:
+        pass
+print(n)" "$1" 2>/dev/null
+}
+name="${exe##*\\}"
+if [ "$cmd" != run ] && wine tasklist 2>/dev/null | grep -qiF "$name"; then
+  has_win=$(app_windows "$name")
+  if [ "$has_win" = 0 ]; then
+    for _ in $(seq 10); do wine tasklist 2>/dev/null | grep -qiF "$name" || break; sleep 1; done
+    if wine tasklist 2>/dev/null | grep -qiF "$name" && [ "$(app_windows "$name")" = 0 ]; then
+      wine taskkill /f /im "$name" >/dev/null 2>&1
+      echo "A previous ${name%.exe} was stuck closing (no window); ended it."
+    fi
+  elif [ -z "$has_win" ]; then
+    echo "${name%.exe} is still running. If nothing opens, it may be stuck closing: lindobe off"
+  fi
+fi
+# Adobe's core fonts (Myriad Pro, Minion Pro) live in Common Files\Adobe\Fonts on Windows, where
+# exports that look fonts up by name (Illustrator's PSD text layers, SVG fonts) find them. The
+# installers do not create it under Wine, so those exports fell back to Times New Roman. Fill it
+# from an installed app's own Required/Fonts.
+core_fonts() {
+  local d="$WINEPREFIX/drive_c/Program Files/Common Files/Adobe/Fonts"
+  [ -f "$d/MyriadPro-Regular.otf" ] && return
+  find "$WINEPREFIX/drive_c/Program Files/Adobe" -path '*/Required/Fonts/*' \( -iname 'MyriadPro-*.otf' -o -iname 'MinionPro-*.otf' \) 2>/dev/null |
+    while read -r f; do mkdir -p "$d"; cp -n "$f" "$d/"; done
+}
+core_fonts
+# Premiere on AMD: the GPU path known to work is AMD's OpenCL. A Flatpak sandbox can't see the host's driver files.
+if [ "$cmd" = premiere ] && [ ! -e /.flatpak-info ] && [ ! -e /proc/driver/nvidia/version ] &&
+   grep -qs 0x1002 /sys/class/drm/card[0-9]/device/vendor && ! ls /etc/OpenCL/vendors/amdocl*.icd >/dev/null 2>&1; then
+  echo "AMD GPU without AMD's OpenCL driver: Premiere may scrub black frames. Install rocm-opencl-runtime (see Troubleshooting)."
+fi
+# Video memory: NVIDIA on Linux refuses an allocation the GPU has no room for (Windows moves other memory out of the
+# way instead), so with the GPU nearly full Premiere's panels come up blank or stale and exports fail with a GPU render
+# error. Premiere alone grows to about 5 GB; Media Encoder keeps over 1 GB after an export.
+gpu_note() {
+  command -v nvidia-smi >/dev/null || return
+  local free; free=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -1)
+  [ -n "$free" ] && [ "$free" -lt 3000 ] 2>/dev/null || return
+  local users; users=$(nvidia-smi --query-compute-apps=process_name,used_memory --format=csv,noheader 2>/dev/null |
+    sed 's#.*[\\/]##' | sort -t, -k2 -rn | head -3 | paste -sd ';' | sed 's/;/; /g')
+  echo "Only $free MiB of video memory is free (${users:-other programs}). Panels may stay blank and exports may fail; close what you don't need."
+}
+case "$cmd" in premiere|aftereffects|encoder) gpu_note ;; esac
+log="$LINDOBE_HOME/logs/$cmd-$(date +%Y%m%d-%H%M%S).log"
+echo "log: $log"
+start=$SECONDS
+program="${exe//\\//}"
+if [ "$exe" = "$WINEPREFIX/drive_c/Program Files/Mister Horse Product Manager/ProductManager.exe" ] ||
+   [ "${program,,}" = 'c:/program files/mister horse product manager/productmanager.exe' ]; then
+  cd "$WINEPREFIX/drive_c" || exit 1
+fi
+wine "$exe" "${args[@]}" > "$log" 2>&1
+rc=$?
+# Adobe's background helpers outlive the app: AdobeIPCBroker.exe (started with every app) stays running after the
+# last app is closed, as it does on Windows. Under Wine it keeps the prefix's Wine server and services running (in
+# Flatpak the whole sandbox), so the app never finished closing. Once no app and no other program is left, end
+# the helpers; Wine then shuts down by itself. Anything not on these lists (another app, an installer, a program
+# started with "lindobe run") keeps everything running as before.
+end_helpers() {
+  local helpers='adobeipcbroker.exe|ccxprocess.exe|coresync.exe|node.exe|adobe desktop service.exe|creative cloud helper.exe|adobenotificationclient.exe|crlogtransport.exe|crwindowsclientservice.exe|logtransport2.exe|adobecollabsync.exe|adobegcclient.exe|agsservice.exe|adobe cef helper.exe|cclibrary.exe|adobe crash processor.exe|adobenotificationhelper.exe'
+  # Wine's own processes and the Windows services Adobe installs (they don't keep Wine running by themselves)
+  local system='services.exe|winedevice.exe|explorer.exe|plugplay.exe|svchost.exe|rpcss.exe|lsass.exe|conhost.exe|start.exe|tasklist.exe|taskkill.exe|wineboot.exe|winemenubuilder.exe|rundll32.exe|tabtip.exe|unsecapp.exe|agmservice.exe|adobeupdateservice.exe|armsvc.exe'
+  local out names others left
+  for _ in $(seq 15); do   # up to 15 s for the app's own child processes to finish
+    out=$(timeout 15 wine tasklist /fo csv /nh 2>/dev/null) || return
+    names=$(cut -d'"' -f2 <<<"$out" | tr '[:upper:]' '[:lower:]' | sort -u)
+    others=$(grep -vxE "$helpers|$system" <<<"$names")
+    [ -n "$others" ] || break
+    sleep 1
+  done
+  [ -z "$others" ] || return
+  # Up to 3 rounds: a helper that is still running restarts another (Creative Cloud Helper starts AdobeIPCBroker
+  # again). Stop as soon as no helper is left, or when anything else has started meanwhile.
+  for _ in 1 2 3; do
+    left=$(grep -xE "$helpers" <<<"$names") || return
+    while IFS= read -r name; do timeout 15 wine taskkill /f /im "$name" >/dev/null 2>&1; done <<<"$left"
+    sleep 1
+    out=$(timeout 15 wine tasklist /fo csv /nh 2>/dev/null) || return
+    names=$(cut -d'"' -f2 <<<"$out" | tr '[:upper:]' '[:lower:]' | sort -u)
+    [ -z "$(grep -vxE "$helpers|$system" <<<"$names")" ] || return
+  done
+}
+[ "$cmd" != run ] && end_helpers
+if [ "$(grep -c 'Failed to create Vulkan swapchain' "$log" 2>/dev/null)" -gt 20 ]; then
+  echo "$cmd could not create some of its panels: the GPU was out of video memory. Closing other GPU programs (Media Encoder too) helps."
+fi
+# After a crash: offer a report (REPORTS=ask, the default), send it (REPORTS=auto) or do
+# nothing (REPORTS=off), as set in ~/.config/lindobe/config (0.6 and earlier: ~/.config/adobewine/config).
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/lindobe/config"
+[ -f "$conf" ] || conf="${XDG_CONFIG_HOME:-$HOME/.config}/adobewine/config"
+REPORTS=ask; [ -f "$conf" ] && source "$conf"
+if [ "$REPORTS" != off ] && grep -qE 'Unhandled exception|Unhandled page fault|page fault on' "$log"; then
+  r=("$LINDOBE_SRC/scripts/report.sh" --app "$cmd" --log "$log" --exit-code "$rc" --duration $((SECONDS - start)))
+  if [ "$REPORTS" = auto ]; then "${r[@]}" --auto >/dev/null 2>&1
+  elif [ -t 0 ]; then echo "$cmd crashed."; "${r[@]}"
+  else "${r[@]}" --save-only >/dev/null 2>&1
+       command -v notify-send >/dev/null && notify-send -i dialog-warning "LinDobe: $cmd crashed" \
+         "A report was saved. Run 'lindobe report' in a terminal to review and send it."
+  fi
+fi
+exit $rc

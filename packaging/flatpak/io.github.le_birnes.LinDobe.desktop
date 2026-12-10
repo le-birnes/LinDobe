@@ -2,8 +2,8 @@
 Type=Application
 Name=LinDobe
 Comment=Adobe Creative Cloud apps on Linux: set up, open, update
-Exec=adobewine-hub
-Icon=io.github.le_birnes.AdobeWine
+Exec=lindobe-hub
+Icon=io.github.le_birnes.LinDobe
 Terminal=false
 Categories=Graphics;AudioVideo;
 Keywords=Photoshop;Illustrator;Premiere;After Effects;Audition;Media Encoder;Creative Cloud;Wine;

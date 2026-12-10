@@ -14,6 +14,9 @@ and wine-mono itself, so `adobewine setup` downloads nothing but what winetricks
 The overlay may carry fixes that are not in a LinDobe release yet; its README lists
 them.
 
+Since LinDobe 0.7 the command is `lindobe`; `adobewine` still works the same way, so the
+commands below run either way, whatever names the overlay's packages use.
+
 ## 1. Add the overlay
 
 With `app-eselect/eselect-repository`:

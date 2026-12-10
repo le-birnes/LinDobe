@@ -108,7 +108,7 @@ Dates after M2 depend on what the checklists show.
 4. **Creative Cloud life cycle:** the self-update to 6.11 now completes on its own (patches
    0072-0074, 0077, 0078); the close button.
 5. **Memory:** Illustrator on 16 GB machines.
-6. ~~**HiDPI** scaling by default~~ done: `adobewine setup` follows the desktop's scale.
+6. ~~**HiDPI** scaling by default~~ done: `lindobe setup` follows the desktop's scale.
 7. ~~**Pen pressure** under XWayland~~ done in Wine itself (patch 0075): Photoshop (the launcher
    sets `UseSystemStylus 0`, from Neutron), Illustrator and After Effects follow the pen's pressure; InDesign and
    Premiere get it as a pen. Thanks to NickPittas for the analysis in [#13](../../../issues/13);
@@ -120,7 +120,7 @@ Dates after M2 depend on what the checklists show.
 
 ## How you can help
 
-- **AMD and Intel GPUs:** the biggest gap. Run `adobewine report` and send a
+- **AMD and Intel GPUs:** the biggest gap. Run `lindobe report` and send a
   [compatibility report](../../../issues/new?template=compatibility.yml), even if "it starts
   and crashes" is all there is to say.
 - **Other distributions and Wayland sessions:** try `CCINSTALLER.flatpak` and use its "Report a problem" button;

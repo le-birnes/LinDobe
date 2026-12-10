@@ -8,6 +8,7 @@ from the X root window, or from PEN_SCREEN=WxH. Needs write access to /dev/uinpu
   tools/pen.py flat X1 Y1 X2 Y2 [STEPS] [P] constant pressure P (0..1, default 0.8)
   tools/pen.py curve X1 Y1 CX CY X2 Y2 [STEPS]  quadratic curve through control point CX CY, pressure 0 -> max -> 0
   tools/pen.py path X1 Y1 X2 Y2 ...              one stroke through all points, pressure swells PEN_LO -> PEN_HI -> PEN_LO (0.2, 1)
+  tools/pen.py scribble SECONDS CX CY RX RY    one long looping stroke for SECONDS (PEN_HZ sets the report rate)
   tools/pen.py hover X Y                    move the pen in proximity without touching
   tools/pen.py hold SECONDS                 keep the device alive (for xinput list / test-xi2)
 Several commands can be chained with ' ; ' inside one argument string."""
@@ -37,12 +38,14 @@ cap = {
                (e.ABS_TILT_X, AbsInfo(0, -64, 63, 0, 0, 57)),
                (e.ABS_TILT_Y, AbsInfo(0, -64, 63, 0, 0, 57))],
 }
-ui = UInput(cap, name='adobewine-virtual-pen stylus', vendor=0x056a, product=0x0357,  # Wacom vendor id
+ui = UInput(cap, name='lindobe-virtual-pen stylus', vendor=0x056a, product=0x0357,  # Wacom vendor id
             input_props=[e.INPUT_PROP_DIRECT])
 time.sleep(1.0)  # let the compositor pick the device up
 
 
-def syn(): ui.syn(); time.sleep(0.008)
+import os as _os
+PERIOD = 1.0 / float(_os.environ.get('PEN_HZ', 125))   # report rate; real tablets send 200-300 Hz
+def syn(): ui.syn(); time.sleep(PERIOD)
 def pos(x, y):
     ui.write(e.EV_ABS, e.ABS_X, int(float(x) * SCALE)); ui.write(e.EV_ABS, e.ABS_Y, int(float(y) * SCALE))
 def prox(on):
@@ -81,8 +84,9 @@ def path(pts):
     n = len(pts) - 1
     lo, hi = float(os.environ.get('PEN_LO', 0.2)), float(os.environ.get('PEN_HI', 1.0))   # pressure at the ends, in the middle
     for i, (x, y) in enumerate(pts):
-        pos(x, y); ui.write(e.EV_ABS, e.ABS_PRESSURE, int(PMAX * (lo + (hi - lo) * math.sin(math.pi * i / n) ** 0.7)))
-        ui.write(e.EV_KEY, e.BTN_TOUCH, 1); syn()
+        hov = os.environ.get('PEN_HOVER') == '1'     # move in proximity without touching (a tablet reports hover too)
+        pos(x, y); ui.write(e.EV_ABS, e.ABS_PRESSURE, 0 if hov else int(PMAX * (lo + (hi - lo) * math.sin(math.pi * i / n) ** 0.7)))
+        ui.write(e.EV_KEY, e.BTN_TOUCH, 0 if hov else 1); syn()
     ui.write(e.EV_ABS, e.ABS_PRESSURE, 0); ui.write(e.EV_KEY, e.BTN_TOUCH, 0); syn()
     time.sleep(0.05); prox(0); syn()
 
@@ -100,6 +104,12 @@ def run(cmd):
     elif op == 'path':
         v = [float(t) for t in a[1:]]
         path(list(zip(v[0::2], v[1::2])))
+    elif op == 'scribble':                 # scribble SECONDS CX CY RX RY: one long stroke, loops for SECONDS
+        import math
+        sec, cx, cy, rx, ry = map(float, a[1:6])
+        n = max(2, int(sec / PERIOD))
+        path([(cx + rx * math.sin(2 * math.pi * 1.3 * i / n * sec / 2), cy + ry * math.sin(2 * math.pi * 0.7 * i / n * sec / 2))
+              for i in range(n + 1)])
     elif op == 'hover':
         pos(a[1], a[2]); prox(1); syn(); time.sleep(0.3); prox(0); syn()
     elif op == 'hold':

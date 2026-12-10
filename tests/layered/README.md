@@ -5,15 +5,15 @@ click-through popup windows. Only a small green label has nonzero alpha.
 
 ```sh
 x86_64-w64-mingw32-gcc -O1 -Wall -Wextra -o alpha-map.exe tests/layered/alpha-map.c -luser32 -lgdi32
-adobewine run /absolute/path/to/alpha-map.exe
+lindobe run /absolute/path/to/alpha-map.exe
 ```
 
 Without MinGW, an installed Wine SDK can build a Winelib version:
 
 ```sh
-/opt/adobewine/runtime/bin/winegcc -m64 -O1 -Wall -Wextra \
+/opt/lindobe/runtime/bin/winegcc -m64 -O1 -Wall -Wextra \
   -o /tmp/alpha-map.exe tests/layered/alpha-map.c -luser32 -lgdi32
-adobewine run /tmp/alpha-map.exe.so
+lindobe run /tmp/alpha-map.exe.so
 ```
 
 The first phase paints before showing the popup. The second maps an empty
@@ -26,7 +26,7 @@ Pass `--managed` to exercise a captioned, managed layered popup instead of the
 click-through readout:
 
 ```sh
-adobewine run /absolute/path/to/alpha-map.exe --managed
+lindobe run /absolute/path/to/alpha-map.exe --managed
 ```
 
 This mode paints an opaque popup body and creates a second ordinary window.
@@ -58,7 +58,7 @@ coverage of every KWin version and graphics driver.
 and 0142. It requires the Wine SDK and Xlib development headers:
 
 ```sh
-/opt/adobewine/runtime/bin/winegcc -m64 -O1 -Wall -Wextra \
+/opt/lindobe/runtime/bin/winegcc -m64 -O1 -Wall -Wextra \
   -o /tmp/context-controls.exe tests/layered/context-controls.c -luser32 -lgdi32 -lX11
 WINEPREFIX=/tmp/context-controls-prefix /path/to/runtime/bin/wine /tmp/context-controls.exe.so
 WINEPREFIX=/tmp/context-controls-prefix /path/to/runtime/bin/wine /tmp/context-controls.exe.so --late-parent

@@ -5,7 +5,7 @@ an API returns; run it on Windows and under LinDobe and compare. Build with MinG
 
 ```sh
 x86_64-w64-mingw32-gcc -O1 -o indirect.exe ddbstride/indirect.c -lgdi32 -luser32
-adobewine run indirect.exe
+lindobe run indirect.exe
 ```
 
 `webview2/wv2msg.cpp` needs `WebView2.h` from Microsoft's WebView2 SDK (NuGet package

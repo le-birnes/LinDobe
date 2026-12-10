@@ -17,20 +17,20 @@ the package version alone does not establish that they are included. The later
 Product Manager redraw and Premiere installation corrections additionally require
 **0148/0149** and the launcher changes described in the follow-up section.
 
-1. Prepare LinDobe normally with `adobewine setup` and `adobewine launchers`.
+1. Prepare LinDobe normally with `lindobe setup` and `lindobe launchers`.
    When upgrading an existing installation, run these commands from the version
    containing this integration to refresh the prefix settings and desktop entries.
 2. Download the official Windows Product Manager MSI from
    <https://misterhorse.com/downloads/product-manager/win> and install it:
 
    ```sh
-   adobewine run msiexec /i /absolute/path/to/ProductManager.msi
+   lindobe run msiexec /i /absolute/path/to/ProductManager.msi
    ```
 
 3. Start the installed manager:
 
    ```sh
-   adobewine run 'C:\Program Files\Mister Horse Product Manager\ProductManager.exe'
+   lindobe run 'C:\Program Files\Mister Horse Product Manager\ProductManager.exe'
    ```
 
 4. Choose **Log in with browser**, sign in yourself and accept the browser's
@@ -48,13 +48,13 @@ Product Manager redraw and Premiere installation corrections additionally requir
 | `DllOverrides` | `dxgi=builtin`, `d3d11=builtin`, `d3d10core=builtin` |
 | `Direct3D` | `renderer=vulkan` |
 
-`launchers` registers `adobewine-misterhorse.desktop` for
+`launchers` registers `lindobe-misterhorse.desktop` for
 `x-scheme-handler/misterhorsepm`, even before the manager is installed. The
-entry forwards one URI through the existing `adobewine run` command, preserving
-the prefix and LinDobe home used to generate it. It also honors `ADOBEWINE_EXEC`
+entry forwards one URI through the existing `lindobe run` command, preserving
+the prefix and LinDobe home used to generate it. It also honors `LINDOBE_EXEC`
 for the configured Flatpak command. There is no new plugin-manager command.
 The entry is hidden from the application menu until Product Manager is installed;
-rerun `adobewine launchers` after installing it to show it in the menu. The same
+rerun `lindobe launchers` after installing it to show it in the menu. The same
 entry handles browser callbacks and does not replace existing MIME preferences.
 If another application already handles this scheme, select
 the LinDobe handler in the browser's application chooser.
@@ -68,7 +68,7 @@ same prefix. No development DLL copies or environment overrides are needed.
 | Component | Version or configuration |
 |---|---|
 | Date | 2026-11-08 to 2026-11-09 |
-| Runtime | Wine 11.20, `/opt/adobewine/runtime` |
+| Runtime | Wine 11.20, `/opt/lindobe/runtime` |
 | Product Manager | 3.7.7, JUCE 8.0.10 |
 | Animation Composer | 4.2.6 |
 | After Effects | 26.5.0.89 |
@@ -276,10 +276,10 @@ With Product Manager closed, remove only its three `DllOverrides` values and
 values if customized before setup. Leave global Wine and Adobe settings alone.
 Running setup again reinstates the supported configuration.
 
-Remove `adobewine-misterhorse.desktop` from
+Remove `lindobe-misterhorse.desktop` from
 `${XDG_DATA_HOME:-$HOME/.local/share}/applications` and refresh that directory
 with `update-desktop-database` to unregister only the browser callback.
-`adobewine launchers --remove` also removes it along with the other LinDobe
+`lindobe launchers --remove` also removes it along with the other LinDobe
 entries. Registration does not write `mimeapps.list`, so no user preference
 needs to be undone. Existing manually created associations are outside this
 automatic registration. Installing or removing the handler does not delete

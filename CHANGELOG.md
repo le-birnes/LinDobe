@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 - 2026-12-10
+
+- **The last AdobeWine names are now LinDobe.** The command is `lindobe` (`adobewine` still works), the Arch packages are `lindobe` and `lindobe-bin` (they replace `adobewine` and `adobewine-bin`), the Flatpak is `io.github.le_birnes.LinDobe`, the data folder is `~/.local/share/lindobe`, the install folder `/opt/lindobe`, and the variables are `LINDOBE_*`. Nothing has to be set up again: the prefix, the installed Adobe apps and the sign-in stay. The data folder is moved in place on first start (a link stays at the old path), the Flatpak uses the old app's data where it is, the `ADOBEWINE_*` variables and `~/.config/adobewine/config` are still read, and menu entries are rewritten under the new names. Upgrade steps for each kind of install: [INSTALL.md](docs/INSTALL.md#coming-from-lindobe-06-or-earlier).
+- **DXVK: a failed thread join no longer ends the app.** After Effects ended once in about 60 test runs with "Joining thread failed". DXVK's thread handles are now protected from stray closes, and a failed join is logged instead of aborting. The cause is not proven; this is defensive.
+
 ## 0.6.13 - 2026-12-10
 
 - **Acrobat: dialogs no longer hide under the dimmed window.** For some modal dialogs ("What's new" among them) Acrobat first dims its main window with a borderless overlay. The overlay was always kept on top, so the dialog was drawn underneath it and Acrobat seemed stuck. It now stacks like a normal window and the dialog shows above it (patch 0239, #63).

@@ -1,7 +1,7 @@
 # Mister Horse acceptance project
 
 Run these ExtendScript files only in the isolated test prefix, using the
-existing `adobewine run` command and After Effects' `-r` argument.
+existing `lindobe run` command and After Effects' `-r` argument.
 
 1. Open an empty project and run `setup.jsx`. It creates a three-second,
    1280x720 composition with one selected text layer and saves the project

@@ -8,11 +8,11 @@ There are two AUR packages:
 
 | Package | What it does | Time to install |
 |---|---|---|
-| `adobewine-bin` | prebuilt Wine runtime from the GitHub release | about 1 minute |
-| `adobewine` | builds Wine 11.20 + the patches on your machine | 20-60 minutes |
+| `lindobe-bin` | prebuilt Wine runtime from the GitHub release | about 1 minute |
+| `lindobe` | builds Wine 11.20 + the patches on your machine | 20-60 minutes |
 
-Both install the same files to `/opt/adobewine` and the `adobewine` command to `/usr/bin`.
-Your prefix and the Adobe apps live in your home folder (`~/.local/share/adobewine`), not
+Both install the same files to `/opt/lindobe` and the `lindobe` command to `/usr/bin`.
+Your prefix and the Adobe apps live in your home folder (`~/.local/share/lindobe`), not
 in the package.
 
 ## 1. Prepare the system
@@ -32,7 +32,7 @@ Check it with `vulkaninfo --summary` (package `vulkan-tools`): your GPU must be 
 
 On **hybrid laptops** (Intel or AMD integrated GPU + NVIDIA), LinDobe detects the
 NVIDIA driver and renders on the NVIDIA GPU (PRIME render offload). To force or disable
-that, set `ADOBEWINE_NVIDIA_OFFLOAD=1` or `=0`.
+that, set `LINDOBE_NVIDIA_OFFLOAD=1` or `=0`.
 
 ### 1.2 Only the runtime dependencies
 
@@ -46,7 +46,7 @@ sudo pacman -S --needed desktop-file-utils fontconfig freetype2 gettext glib2 li
     gst-plugins-good gst-plugins-bad gst-libav p7zip python-pillow
 ```
 
-These are the packages `adobewine-bin` depends on, plus the recommended optional ones
+These are the packages `lindobe-bin` depends on, plus the recommended optional ones
 (media formats and menu icons).
 
 ### 1.3 Only the build dependencies
@@ -59,41 +59,41 @@ sudo pacman -S --needed base-devel git ccache mingw-w64-gcc ffmpeg libcups libgp
     perl samba sane sdl2 unixodbc v4l-utils vulkan-headers
 ```
 
-`yay -S adobewine` installs these by itself while building, and `makepkg -so` in a
+`yay -S lindobe` installs these by itself while building, and `makepkg -so` in a
 checkout of the AUR package installs them without building anything.
 
 ## 2. Install LinDobe
 
-> **AUR registration pending.** Until `adobewine` / `adobewine-bin` appear on the AUR, install the ready-made
+> **AUR registration pending.** Until `lindobe` / `lindobe-bin` appear on the AUR, install the ready-made
 > package from the [release](https://github.com/le-birnes/LinDobe/releases). Download it first, then install the file;
 > pacman fetches the dependencies. (Giving pacman the web address directly fails: pacman then asks for a
 > signature file, and the release doesn't have one.)
 >
 > ```sh
-> curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.6.1/adobewine-0.6.1-1-x86_64.pkg.tar.zst
-> sudo pacman -U adobewine-0.6.1-1-x86_64.pkg.tar.zst
+> curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.6.1/lindobe-0.6.1-1-x86_64.pkg.tar.zst
+> sudo pacman -U lindobe-0.6.1-1-x86_64.pkg.tar.zst
 > ```
 >
 > Or build it from this repository:
 >
 > ```sh
 > git clone https://github.com/le-birnes/LinDobe.git
-> cd LinDobe/packaging/aur/adobewine && makepkg -si
+> cd LinDobe/packaging/aur/lindobe && makepkg -si
 > ```
 
 Once on the AUR, with an AUR helper (`yay` or `paru`):
 
 ```sh
-yay -S adobewine-bin        # prebuilt (fast)
+yay -S lindobe-bin        # prebuilt (fast)
 # or
-yay -S adobewine            # build from source
+yay -S lindobe            # build from source
 ```
 
 Without an AUR helper:
 
 ```sh
-git clone https://aur.archlinux.org/adobewine-bin.git
-cd adobewine-bin && makepkg -si
+git clone https://aur.archlinux.org/lindobe-bin.git
+cd lindobe-bin && makepkg -si
 ```
 
 ## 3. Create your prefix
@@ -101,7 +101,7 @@ cd adobewine-bin && makepkg -si
 Mount your Windows partition (or copy its `Windows/Fonts` folder somewhere), then:
 
 ```sh
-adobewine setup --windows-fonts /mnt/windows/Windows/Fonts
+lindobe setup --windows-fonts /mnt/windows/Windows/Fonts
 ```
 
 Without Windows fonts the apps still start, but Adobe's interface falls back to other
@@ -116,24 +116,24 @@ The setup downloads DXVK 3.1.1, vkd3d-proton 3.0.1 and, on NVIDIA, nvidia-libs 1
 
 ```sh
 # installer from https://www.adobe.com/download/creative-cloud
-adobewine run ~/Downloads/Creative_Cloud_Set-Up.exe
+lindobe run ~/Downloads/Creative_Cloud_Set-Up.exe
 ```
 
 1. Sign in with your Adobe account when asked.
-2. If the sign-in window is blank: close it, run `adobewine fix-signin`, then `adobewine cc`.
+2. If the sign-in window is blank: close it, run `lindobe fix-signin`, then `lindobe cc`.
 3. In Creative Cloud, go to **Apps** and install Photoshop, Illustrator, Premiere Pro,
    Audition or Media Encoder.
-4. Add them to your application menu: `adobewine launchers`.
+4. Add them to your application menu: `lindobe launchers`.
 
 Start apps from the menu or from a terminal:
 
 ```sh
-adobewine photoshop ~/Pictures/photo.jpg
-adobewine illustrator
-adobewine premiere
+lindobe photoshop ~/Pictures/photo.jpg
+lindobe illustrator
+lindobe premiere
 ```
 
-Logs go to `~/.local/share/adobewine/logs/`. `adobewine off` closes everything cleanly.
+Logs go to `~/.local/share/lindobe/logs/`. `lindobe off` closes everything cleanly.
 
 ## 5. Desktop notes
 
@@ -147,17 +147,17 @@ Logs go to `~/.local/share/adobewine/logs/`. `adobewine off` closes everything c
 ## 6. Updating and removing
 
 ```sh
-yay -Syu                       # updates adobewine / adobewine-bin with the system
-adobewine setup                # only when the release notes say so
+yay -Syu                       # updates lindobe / lindobe-bin with the system
+lindobe setup                # only when the release notes say so
 ```
 
 To remove:
 
 ```sh
-adobewine off
-adobewine launchers --remove
-sudo pacman -Rns adobewine-bin    # or adobewine
-rm -rf ~/.local/share/adobewine   # your prefix and the Adobe apps in it
+lindobe off
+lindobe launchers --remove
+sudo pacman -Rns lindobe-bin    # or lindobe
+rm -rf ~/.local/share/lindobe   # your prefix and the Adobe apps in it
 ```
 
 ## Arch-specific tips

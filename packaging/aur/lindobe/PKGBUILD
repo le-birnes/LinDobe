@@ -1,12 +1,15 @@
 # Maintainer: LinDobe contributors (see https://github.com/le-birnes/LinDobe)
-pkgname=adobewine
-pkgver=0.6.13
+pkgname=lindobe
+pkgver=0.7.0
 _winever=11.20
 pkgrel=1
 pkgdesc="LinDobe: Wine ${_winever} with patches for Adobe Creative Cloud apps (Photoshop, Illustrator, Premiere Pro, Audition, Media Encoder)"
 arch=(x86_64)
 url="https://github.com/le-birnes/LinDobe"
 license=(LGPL-2.1-or-later)
+provides=(adobewine)
+conflicts=(adobewine adobewine-bin)
+replaces=(adobewine)
 options=(!lto !debug staticlibs)
 depends=(
   desktop-file-utils shared-mime-info fontconfig freetype2 libgcc gettext glib2 glibc libpcap libunwind
@@ -28,7 +31,7 @@ optdepends=(
   'p7zip: application icons for the desktop menu entries'
   'python-pillow: application icons for the desktop menu entries'
 )
-source=("adobewine-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
+source=("lindobe-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         "https://dl.winehq.org/wine/source/11.x/wine-${_winever}.tar.xz")
 sha256sums=('b35c51372d7f7115fb4972221799d496fd03148f331231c8c159a91926ac1efd'
             'eac8ca448f9c0087f963026b4dc276d1e2b7fbb64056edc093e59bbb7e56fe28')
@@ -49,7 +52,7 @@ build() {
   CXXFLAGS="$(sed -E 's/-march=[^ ]+/-march=x86-64/; s/-mtune=[^ ]+/-mtune=generic/' <<<"$CXXFLAGS")"
   export CFLAGS CXXFLAGS
   cd "$srcdir/build"
-  "../wine-${_winever}/configure" --prefix=/opt/adobewine/runtime --disable-tests \
+  "../wine-${_winever}/configure" --prefix=/opt/lindobe/runtime --disable-tests \
       --enable-archs=x86_64,i386 --enable-build-id
   make
   # Small Windows helpers, prebuilt so users need no MinGW compiler.
@@ -64,17 +67,19 @@ package() {
   cd "$srcdir/build"
   make DESTDIR="$pkgdir" install
   cd "$srcdir/LinDobe-${pkgver}"
-  install -d "$pkgdir/opt/adobewine/lib"
-  cp -r bin config scripts shims tools patches docs README.md LICENSE VERSION "$pkgdir/opt/adobewine/"
-  install -m644 d3d12.dll winclose.exe d3d12fl.exe "$pkgdir/opt/adobewine/lib/"
+  install -d "$pkgdir/opt/lindobe/lib"
+  cp -r bin config scripts shims tools patches docs README.md LICENSE VERSION "$pkgdir/opt/lindobe/"
+  install -m644 d3d12.dll winclose.exe d3d12fl.exe "$pkgdir/opt/lindobe/lib/"
   # After Effects' composition viewers: patched vkd3d-proton and CUDA bridge (patches-deps), built with
   # the Wine just installed (winegcc); setup-prefix.sh installs them from lib/adobewine-gpu.
   # makepkg's host CFLAGS/LDFLAGS would leak into the MinGW cross build.
-  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u RUSTFLAGS PATH="$pkgdir/opt/adobewine/runtime/bin:$PATH" \
+  env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u RUSTFLAGS PATH="$pkgdir/opt/lindobe/runtime/bin:$PATH" \
       scripts/build-gpu-deps.sh "$srcdir/gpu-deps"
-  install -Dm644 -t "$pkgdir/opt/adobewine/lib/adobewine-gpu/x64" "$srcdir"/gpu-deps/adobewine-gpu/x64/*.dll
+  install -Dm644 -t "$pkgdir/opt/lindobe/lib/adobewine-gpu/x64" "$srcdir"/gpu-deps/adobewine-gpu/x64/*.dll
   install -d "$pkgdir/usr/bin"
-  ln -s /opt/adobewine/bin/adobewine "$pkgdir/usr/bin/adobewine"
+  ln -s /opt/lindobe/bin/lindobe "$pkgdir/usr/bin/lindobe"
+  ln -s lindobe "$pkgdir/usr/bin/adobewine"                 # the 0.6 command name
+  ln -s lindobe "$pkgdir/opt/adobewine"                  # menu entries made by 0.6 run /opt/adobewine/bin/adobewine
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

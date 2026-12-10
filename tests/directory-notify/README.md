@@ -11,7 +11,7 @@ x86_64-w64-mingw32-gcc -O1 -o directory-notify.exe ex.c
 For a local Wine development test:
 
 ```sh
-/opt/adobewine/runtime/bin/winegcc -m64 -Wall -Wextra -o /tmp/directory-notify.exe ex.c
+/opt/lindobe/runtime/bin/winegcc -m64 -Wall -Wextra -o /tmp/directory-notify.exe ex.c
 ```
 
 Use an explicit test prefix and a timeout. The test creates a temporary

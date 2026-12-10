@@ -18,7 +18,7 @@ root = pathlib.Path(os.environ['TEST_STATE'])
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 with (root / 'calls.jsonl').open('a') as f:
-    f.write(json.dumps([name, args, os.environ['WINEPREFIX'], os.environ['ADOBEWINE_HOME']]) + '\\n')
+    f.write(json.dumps([name, args, os.environ['WINEPREFIX'], os.environ['LINDOBE_HOME']]) + '\\n')
 if name == 'wine':
     (root / 'wine-cwd').write_text(os.getcwd())
 if name == 'wine' and args == ['tasklist']:
@@ -73,12 +73,12 @@ else:
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix='adobewine-launcher-')
+        temporary = tempfile.TemporaryDirectory(prefix='lindobe-launcher-')
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.source = self.root / 'source'
-        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/adobewine',
-                         'config/apps.txt', 'config/adobewine.xml', 'scripts/install-launchers.sh'):
+        for relative in ('bin/env.sh', 'bin/app-catalog.sh', 'bin/lindobe',
+                         'config/apps.txt', 'config/lindobe.xml', 'scripts/install-launchers.sh'):
             target = self.source / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / relative, target)
@@ -94,18 +94,18 @@ class LauncherTests(unittest.TestCase):
             target = self.runtime / name
             target.write_text(SPY)
             target.chmod(0o755)
-        self.env = dict(os.environ, HOME=str(self.root), ADOBEWINE_HOME=str(self.home),
+        self.env = dict(os.environ, HOME=str(self.root), LINDOBE_HOME=str(self.home),
                         WINEPREFIX=str(self.prefix), TEST_STATE=str(self.state),
-                        TEST_LAUNCHER=str(self.source / 'bin/adobewine'),
+                        TEST_LAUNCHER=str(self.source / 'bin/lindobe'),
                         XDG_DATA_HOME=str(self.data), XDG_DATA_DIRS=str(self.root / 'empty'),
                         XDG_CONFIG_HOME=str(self.root / 'config'),
                         XDG_CONFIG_DIRS=str(self.root / 'empty'),
                         XDG_CACHE_HOME=str(self.root / 'cache'),
                         PATH=f'{self.runtime}:/usr/bin:/bin')
-        for key in ('ADOBEWINE_EXEC', 'REPORTS', 'TEST_RUNNING', 'TEST_WINDOWS',
+        for key in ('LINDOBE_EXEC', 'REPORTS', 'TEST_RUNNING', 'TEST_WINDOWS',
                     'TEST_EXIT_AFTER', 'TEST_EXE', 'GIO_EXTRA_MODULES'):
             self.env.pop(key, None)
-        config = Path(self.env['XDG_CONFIG_HOME']) / 'adobewine/config'
+        config = Path(self.env['XDG_CONFIG_HOME']) / 'lindobe/config'
         config.parent.mkdir(parents=True)
         config.write_text('REPORTS=off\n')
         fonts = self.prefix / 'drive_c/Program Files/Common Files/Adobe/Fonts'
@@ -134,14 +134,14 @@ class LauncherTests(unittest.TestCase):
             command, _, _, executable, _, _ = line.split('|')
             with self.subTest(app=command):
                 self.env['TEST_EXE'] = executable.rsplit('/', 1)[-1]
-                self.run_script('bin/adobewine', command, self.file)
+                self.run_script('bin/lindobe', command, self.file)
                 self.assertEqual(self.calls('wine')[-1][1][-1],
                                  'Z:' + str(self.file).replace('/', '\\'))
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
 
     def test_new_app_does_not_wait(self):
-        self.run_script('bin/adobewine', 'photoshop', self.file)
+        self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
 
@@ -149,7 +149,7 @@ class LauncherTests(unittest.TestCase):
         other = self.root / 'Another file.psd'
         other.touch()
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='1')
-        self.run_script('bin/adobewine', 'photoshop', self.file, other)
+        self.run_script('bin/lindobe', 'photoshop', self.file, other)
         self.assertEqual(self.calls('wine')[-1][1][1:],
                          ['Z:' + str(path).replace('/', '\\') for path in (self.file, other)])
         self.assertEqual(self.calls('sleep'), [])
@@ -157,32 +157,32 @@ class LauncherTests(unittest.TestCase):
 
     def test_windowless_process_gets_exit_grace_before_targeted_kill(self):
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0')
-        self.run_script('bin/adobewine', 'photoshop', self.file)
+        self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assertEqual(len(self.calls('sleep')), 10)
         kills = [call[1] for call in self.calls('wine') if call[1][0] == 'taskkill']
         self.assertEqual(kills, [['taskkill', '/f', '/im', 'Photoshop.exe']])
 
     def test_exiting_process_is_not_killed(self):
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0', TEST_EXIT_AFTER='2')
-        self.run_script('bin/adobewine', 'photoshop', self.file)
+        self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assertEqual(len(self.calls('sleep')), 1)
         self.assert_not_killed()
 
     def test_window_appearing_during_grace_is_not_killed(self):
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0,1')
-        self.run_script('bin/adobewine', 'photoshop', self.file)
+        self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assert_not_killed()
 
     def test_missing_window_inspection_does_not_wait_or_kill(self):
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='error')
-        result = self.run_script('bin/adobewine', 'photoshop', self.file)
+        result = self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assertIn('is still running', result.stdout)
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
 
     def test_failed_window_recheck_does_not_kill(self):
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='0,error')
-        self.run_script('bin/adobewine', 'photoshop', self.file)
+        self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assert_not_killed()
 
     def gio(self, *args):
@@ -197,7 +197,7 @@ class LauncherTests(unittest.TestCase):
         if not all(shutil.which(name) for name in ('update-desktop-database', 'update-mime-database')):
             self.skipTest('desktop-file-utils and shared-mime-info are needed for MIME checks')
         self.run_script('scripts/install-launchers.sh')
-        handler = self.apps / 'adobewine-misterhorse.desktop'
+        handler = self.apps / 'lindobe-misterhorse.desktop'
         subprocess.run(['desktop-file-validate', str(handler)], check=True, capture_output=True)
         return handler
 
@@ -244,12 +244,12 @@ class LauncherTests(unittest.TestCase):
         project = Path(os.path.relpath(self.file))
         for program in programs:
             with self.subTest(program=program):
-                self.run_script('bin/adobewine', 'run', program, project)
+                self.run_script('bin/lindobe', 'run', program, project)
                 self.assertEqual((self.state / 'wine-cwd').read_text(), str(self.prefix / 'drive_c'))
                 self.assertEqual(self.calls('wine')[-1][1][-1], 'Z:' + str(project.resolve()).replace('/', '\\'))
 
     def test_other_programs_keep_the_callers_working_directory(self):
-        self.run_script('bin/adobewine', 'run', r'C:\Other\ProductManager.exe')
+        self.run_script('bin/lindobe', 'run', r'C:\Other\ProductManager.exe')
         self.assertEqual((self.state / 'wine-cwd').read_text(), os.getcwd())
 
     def test_callback_preserves_custom_prefix_and_quoted_arguments(self):
@@ -259,10 +259,10 @@ class LauncherTests(unittest.TestCase):
         self.launch_handler(self.install_handler())
 
     def test_flatpak_command_receives_callback(self):
-        self.env['ADOBEWINE_EXEC'] = 'flatpak run --command=adobewine io.github.le_birnes.AdobeWine'
+        self.env['LINDOBE_EXEC'] = 'flatpak run --command=lindobe io.github.le_birnes.LinDobe'
         self.launch_handler(self.install_handler())
         self.assertEqual(self.calls('flatpak')[0][1][:3],
-                         ['run', '--command=adobewine', 'io.github.le_birnes.AdobeWine'])
+                         ['run', '--command=lindobe', 'io.github.le_birnes.LinDobe'])
 
     def test_removal_unregisters_protocol_and_preserves_other_apps(self):
         self.install_handler()
@@ -270,7 +270,7 @@ class LauncherTests(unittest.TestCase):
         other.write_text('[Desktop Entry]\nType=Application\nName=Other\nExec=true\n')
         self.run_script('scripts/install-launchers.sh', '--remove')
         self.assertTrue(other.exists())
-        self.assertFalse(list(self.apps.glob('adobewine-*.desktop')))
+        self.assertFalse(list(self.apps.glob('lindobe-*.desktop')))
         self.assertEqual(self.gio('default').stdout.strip(), '')
 
     def test_existing_protocol_preference_is_preserved(self):
@@ -297,7 +297,7 @@ class LauncherTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
         self.install_handler()
-        for handler in self.apps.glob('adobewine-*.desktop'):
+        for handler in self.apps.glob('lindobe-*.desktop'):
             subprocess.run(['desktop-file-validate', str(handler)], check=True, capture_output=True)
 
     def native_files(self):
@@ -331,7 +331,7 @@ class LauncherTests(unittest.TestCase):
         for path, (mime, handler) in zip(files, results):
             with self.subTest(file=path.name):
                 self.assertNotIn(mime, ('text/plain', 'application/xml', 'application/octet-stream'))
-                self.assertEqual(handler, f'adobewine-{files[path]}.desktop')
+                self.assertEqual(handler, f'lindobe-{files[path]}.desktop')
         self.assertFalse((Path(self.env['XDG_CONFIG_HOME']) / 'mimeapps.list').exists())
 
     def test_file_manager_dispatch_preserves_project_path(self):
@@ -354,7 +354,7 @@ class LauncherTests(unittest.TestCase):
         self.assert_not_killed()
 
     def test_flatpak_command_receives_native_project(self):
-        self.env['ADOBEWINE_EXEC'] = 'flatpak run --command=adobewine io.github.le_birnes.AdobeWine'
+        self.env['LINDOBE_EXEC'] = 'flatpak run --command=lindobe io.github.le_birnes.LinDobe'
         self.install_native_apps({'aftereffects'})
         project = self.root / "Client's project & review.aep"
         project.write_text('test')
@@ -363,7 +363,7 @@ class LauncherTests(unittest.TestCase):
         while len(self.calls('wine')) < 2 and time.monotonic() < deadline:
             time.sleep(0.02)
         self.assertEqual(self.calls('flatpak')[0][1],
-                         ['run', '--command=adobewine', 'io.github.le_birnes.AdobeWine',
+                         ['run', '--command=lindobe', 'io.github.le_birnes.LinDobe',
                           'aftereffects', str(project)])
         self.assertEqual(self.calls('wine')[-1][1][-1], 'Z:' + str(project).replace('/', '\\'))
 
@@ -381,7 +381,7 @@ class LauncherTests(unittest.TestCase):
                            '<mime-type type="application/x-unrelated">'
                            '<glob pattern="*.unrelated"/></mime-type></mime-info>')
         self.run_script('scripts/install-launchers.sh')
-        source = self.data / 'mime/packages/adobewine.xml'
+        source = self.data / 'mime/packages/lindobe.xml'
         registered = source.read_bytes()
         self.run_script('scripts/install-launchers.sh')
         self.assertEqual(source.read_bytes(), registered)
@@ -401,7 +401,7 @@ class LauncherTests(unittest.TestCase):
         files = self.native_files()
         results = json.loads(self.gio('files', *files).stdout)
         for path, (_, handler) in zip(files, results):
-            expected = 'adobewine-aftereffects.desktop' if files[path] == 'aftereffects' else None
+            expected = 'lindobe-aftereffects.desktop' if files[path] == 'aftereffects' else None
             self.assertEqual(handler, expected)
 
 

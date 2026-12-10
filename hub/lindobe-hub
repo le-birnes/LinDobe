@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""LinDobe: the window people see. It wraps bin/adobewine and scripts/, which stay the only place where
+"""LinDobe: the window people see. It wraps bin/lindobe and scripts/, which stay the only place where
 things are done, so the terminal route and this window always do the same:
   1. check   the computer can run the apps (Vulkan GPU, disk space)
-  2. prepare `adobewine setup` (fonts from a Windows partition when one is mounted)
+  2. prepare `lindobe setup` (fonts from a Windows partition when one is mounted)
   3. Creative Cloud: Adobe's current installer, downloaded from Adobe at that moment, then sign-in
   4. apps    open, close all, menu entries, report a problem
 After a LinDobe update the prefix is refreshed once (setup can safely run again)."""
@@ -12,14 +12,14 @@ gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')
 from gi.repository import Adw, Gio, GLib, Gtk
 
 SRC = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-AW = os.path.join(SRC, 'bin', 'adobewine')
-HOME = os.environ.get('ADOBEWINE_HOME') or os.path.join(
-    os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'adobewine')
-PREFIX = os.environ.get('WINEPREFIX') or os.path.join(HOME, 'prefix')
+AW = os.path.join(SRC, 'bin', 'lindobe')
+# The data folder and prefix as bin/env.sh sets them: it also moves or finds the data of LinDobe 0.6 and earlier.
+HOME, PREFIX = subprocess.run(['bash', '-c', 'source "$1/bin/env.sh" && printf "%s\\0%s" "$LINDOBE_HOME" "$WINEPREFIX"',
+                               'env', SRC], capture_output=True, text=True, check=True).stdout.split('\0')
 PF = os.path.join(PREFIX, 'drive_c', 'Program Files', 'Adobe')
 VERSION = open(os.path.join(SRC, 'VERSION')).read().strip()
 STAMP = os.path.join(HOME, 'setup-version')
-REPO = os.environ.get('ADOBEWINE_REPO', 'le-birnes/LinDobe')
+REPO = os.environ.get('LINDOBE_REPO', 'le-birnes/LinDobe')
 CC_URL = ('https://prod-rel-ffc-ccm.oobesaas.adobe.com/adobe-ffc-external/core/v1/wam/download'
           '?sapCode=KCCC&productName=Creative%20Cloud&os=win')
 NEED_GB = 25
@@ -258,7 +258,7 @@ class Hub(Adw.ApplicationWindow):
                   self.button('The sign-in window stays blank', self.fix_signin, False))
 
     def fix_signin(self):
-        # bin/adobewine fix-signin: Adobe's sign-in falls back to its other (Internet Explorer engine) window.
+        # bin/lindobe fix-signin: Adobe's sign-in falls back to its other (Internet Explorer engine) window.
         subprocess.run([AW, 'off', '--force'], capture_output=True)
         subprocess.run([AW, 'fix-signin'], capture_output=True)
         self.toast('Switched the sign-in window; Creative Cloud opens again')
@@ -346,7 +346,7 @@ class Hub(Adw.ApplicationWindow):
 
 
 def main():
-    app = Adw.Application(application_id=os.environ.get('FLATPAK_ID', 'io.github.le_birnes.AdobeWine'),
+    app = Adw.Application(application_id=os.environ.get('FLATPAK_ID', 'io.github.le_birnes.LinDobe'),
                           flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
     app.connect('activate', lambda a: (a.get_active_window() or Hub(a)).present())
     return app.run(sys.argv[:1])
