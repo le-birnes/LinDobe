@@ -18,6 +18,7 @@
   <developer id="io.github.le_birnes"><name>LinDobe contributors</name></developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.6.13" date="2026-12-10"/>
     <release version="0.6.12" date="2026-12-07"/>
     <release version="0.6.11" date="2026-12-07"/>
     <release version="0.6.10" date="2026-12-07"/>
