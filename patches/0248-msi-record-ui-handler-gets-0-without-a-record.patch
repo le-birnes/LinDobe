@@ -1,0 +1,32 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] msi: A record UI handler gets hRecord 0 for messages without a record.
+
+INSTALLMESSAGE_INITIALIZE and INSTALLMESSAGE_TERMINATE have no record. Wine still allocated a handle for the NULL
+record, so a handler set with MsiSetExternalUIRecord got a nonzero handle whose MsiRecordGetFieldCount is -1.
+Windows passes 0 (tests/misc/uirec.c on Windows 11: "type 0c000000 hRecord 0", "type 0d000000 hRecord 0").
+
+Adobe's updater (AdobeARM, 32-bit) applies Acrobat updates with MsiApplyMultiplePatches and a record handler. On
+the INITIALIZE message it looped over -1 fields building a string, for 22 minutes, until a 0x243d0000 allocation
+failed and it gave up without installing the update (#116, #63).
+---
+ dlls/msi/package.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+--- a/dlls/msi/package.c
++++ b/dlls/msi/package.c
+@@ -1838,11 +1838,13 @@
+ 
+     if (gUIHandlerRecord && (gUIFilterRecord & log_type))
+     {
+-        MSIHANDLE rec = alloc_msihandle(&record->hdr);
++        /* Messages without data (INSTALLMESSAGE_INITIALIZE, _TERMINATE) get hRecord 0, as on Windows; a handle
++         * wrapping NULL has a field count of -1, and Adobe's updater looped over that many fields. */
++        MSIHANDLE rec = record ? alloc_msihandle(&record->hdr) : 0;
+         TRACE( "calling UI handler %p(pvContext = %p, iMessageType = %#x, hRecord = %lu)\n",
+                gUIHandlerRecord, gUIContextRecord, eMessageType, rec );
+         rc = gUIHandlerRecord( gUIContextRecord, eMessageType, rec );
+-        MsiCloseHandle( rec );
++        if (rec) MsiCloseHandle( rec );
+     }
+     if (!rc && gUIHandlerW && (gUIFilter & log_type))
+     {
