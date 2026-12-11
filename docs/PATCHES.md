@@ -207,6 +207,7 @@ to WineHQ; help with that is very welcome.
 | 0247 | qmgr | Finished background downloads (BITS jobs) disappear from the list, as on Windows. Adobe's updater found its finished job again and failed with "BITS Resume failed" (error 140300), so it downloaded nothing (#116, #63). Test: tests/misc/bitsget.c |
 | 0248 | msi | Installer progress handlers get no record for the start and end messages, as on Windows. Adobe's updater looped for 22 minutes on the bogus record and gave up; it now installs Acrobat updates by itself in about 3 minutes (#116, #63). Test: tests/misc/uirec.c |
 | 0249 | qmgr | Failed background downloads (BITS) explain themselves as on Windows: error and context descriptions ("HTTP status 404: The requested URL does not exist on the server.") and the protocol, from Windows' own message texts. And every HTTP error status now fails the download: before, a 403 or 500 counted as success and the server's error page was kept as the file. Adobe's updater logged an error code instead of the reason (#116) |
+| 0250 | winex11 | Popups stay transparent one compositor frame after their first frame (`WINE_POPUP_VEIL_SETTLE` ms, default 25, 0 = with the frame as in 0189): Photoshop's document-tab right-click menu no longer flashes as a black box (#64) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
