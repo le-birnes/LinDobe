@@ -9,6 +9,7 @@ runtime-version: '51'
 sdk: org.gnome.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.mingw-w64
+  - org.freedesktop.Sdk.Extension.node24      # Node in /app/node: `lindobe mcp aftereffects` (docs/AFTER-EFFECTS-MCP.md)
 command: lindobe-hub
 # H.264/HEVC/AAC for Wine's FFmpeg and GStreamer paths come with the runtime (its codecs-extra extension).
 finish-args:
@@ -30,7 +31,7 @@ finish-args:
   - --talk-name=org.freedesktop.Notifications
   - --env=LINDOBE_LINK_DLLS=1       # setup links Wine's own DLLs into the prefix (read-only /app): saves ~1.8 GB per user
   - --env=LINDOBE_EXEC=flatpak run --command=lindobe io.github.le_birnes.LinDobe
-  - --env=PATH=/app/bin:/app/lindobe/runtime/bin:/usr/bin
+  - --env=PATH=/app/bin:/app/lindobe/runtime/bin:/app/node/bin:/usr/bin
 build-options:
   append-path: /usr/lib/sdk/mingw-w64/bin
 modules:
@@ -203,3 +204,8 @@ modules:
       - type: dir
         path: ../..
         skip: [packaging/aur, build-flatpak, .flatpak-builder, .git, tests]
+  - name: node                       # last, so the modules above keep their build cache.
+                                     # Node 24 LTS with npm, for `lindobe mcp aftereffects` (the runtime has no git:
+    buildsystem: simple              # its setup downloads the pinned upstream commits as archives with curl)
+    build-commands:
+      - /usr/lib/sdk/node24/install-sdk.sh

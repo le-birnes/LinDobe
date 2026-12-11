@@ -8,7 +8,7 @@
 #   lindobe launchers [--remove]            add the installed apps to the desktop menu
 #   lindobe report [--note "..."]           send a problem report (you see it first)
 #   lindobe winecfg|regedit|shell           Wine tools for this prefix
-#   lindobe mcp aftereffects [setup|status|uninstall]  connect AI assistants to After Effects (docs/AFTER-EFFECTS-MCP.md)
+#   lindobe mcp aftereffects [setup|status|serve|uninstall]  connect AI assistants to After Effects (docs/AFTER-EFFECTS-MCP.md)
 source "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/bin/env.sh"
 source "$LINDOBE_SRC/bin/app-catalog.sh"
 use_ie_licensing() {  # Adobe's Chromium licensing window draws nothing under Wine; without it Adobe uses the IE one
@@ -44,12 +44,19 @@ case "$cmd" in
     app="${1:-}"; [ $# -gt 0 ] && shift; sub="${1:-setup}"; [ $# -gt 0 ] && shift
     mcp_home="${XDG_DATA_HOME:-$HOME/.local/share}/lindobe/ae-mcp"
     case "$app:$sub" in
-      aftereffects:setup) exec "$LINDOBE_SRC/tools/ae-mcp/setup.sh" --prefix "$WINEPREFIX" --wine "$(command -v wine)" "$@" ;;
+      aftereffects:setup)
+        # what MCP clients start: this launcher (in the Flatpak, through "flatpak run"), which runs "serve"
+        export MCP_SERVE_CMD="${LINDOBE_EXEC:-lindobe} mcp aftereffects serve"
+        flatpak_args=(); [ -e /.flatpak-info ] && flatpak_args=(--lindobe "$LINDOBE_SRC/bin/lindobe")
+        exec "$LINDOBE_SRC/tools/ae-mcp/setup.sh" --prefix "$WINEPREFIX" --wine "$(command -v wine)" "${flatpak_args[@]}" "$@" ;;
+      aftereffects:serve)   # the MCP server on stdin/stdout, for AI clients; prints nothing else to stdout
+        [ -f "$mcp_home/lindobe-ae-mcp.mjs" ] || { echo "not set up: run lindobe mcp aftereffects setup" >&2; exit 1; }
+        exec node "$mcp_home/lindobe-ae-mcp.mjs" ;;
       aftereffects:uninstall) exec "$LINDOBE_SRC/tools/ae-mcp/setup.sh" --uninstall --prefix "$WINEPREFIX" "$@" ;;
       aftereffects:status)
         [ -f "$mcp_home/lindobe-ae-mcp.mjs" ] || { echo "not set up: run lindobe mcp aftereffects setup" >&2; exit 1; }
         exec node "$mcp_home/lindobe-ae-mcp.mjs" --status ;;
-      *) echo "usage: lindobe mcp aftereffects [setup|status|uninstall]   (docs/AFTER-EFFECTS-MCP.md)" >&2; exit 2 ;;
+      *) echo "usage: lindobe mcp aftereffects [setup|status|serve|uninstall]   (docs/AFTER-EFFECTS-MCP.md)" >&2; exit 2 ;;
     esac ;;
   shell)       exec bash --rcfile <(echo "source '$LINDOBE_SRC/bin/env.sh'; PS1='(lindobe) \\w \$ '") ;;
   off)

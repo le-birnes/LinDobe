@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Flatpak now includes Node, so `lindobe mcp aftereffects` works there too.** Run `flatpak run --command=lindobe io.github.le_birnes.LinDobe mcp aftereffects setup`; it prints the command to give your AI assistant. The server runs in its own sandbox and hands aerender and After Effects' scripting calls to the sandbox that runs Wine. Setup no longer needs git: without it, it downloads the same pinned versions as archives. New: `lindobe mcp aftereffects serve`, the command AI clients start (any install). Also everywhere: a call with After Effects closed now fails at once instead of after a timeout, and aerender's log, which the assistant reads, no longer drowns in GPU-layer messages.
+
 ## 0.7.8 - 2026-12-11
 
 - **After Effects can now be used by AI assistants (MCP).** `lindobe mcp aftereffects setup` connects After Effects to Claude, Cursor and other MCP clients. It runs two community projects, kumoproductions/mcp-aftereffects and a-y-ibrahim/after-effects-mcp, together as one server with one agent inside After Effects, so no panel has to stay open, and it handles the Linux and Windows paths between them. Tested in After Effects 2027: building comps, effects, audio-driven animation, frame renders and aerender. See [After Effects and AI assistants](docs/AFTER-EFFECTS-MCP.md).

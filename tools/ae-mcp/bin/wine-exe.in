@@ -2,10 +2,35 @@
 # @NAME@: run After Effects' @EXE@ through LinDobe's Wine for the After Effects MCP servers.
 # Linux paths in the arguments become Z: paths. Written by lindobe-ae-mcp setup.
 export WINEPREFIX="@PREFIX@" WINEDEBUG="${WINEDEBUG:--all}"
-@REQUIRE_RUNNING@
+# quiet GPU layers: aerender's own lines (PROGRESS, errors) are what the servers show from this output
+export DXVK_LOG_LEVEL="${DXVK_LOG_LEVEL:-none}" VKD3D_DEBUG="${VKD3D_DEBUG:-none}" VKD3D_SHADER_DEBUG="${VKD3D_SHADER_DEBUG:-none}"
+LINDOBE="@LINDOBE@"   # set in the Flatpak: run through "lindobe run" in the sandbox that runs Wine
+REQUIRE_RUNNING="@REQUIRE_RUNNING@"   # 1: only into a running After Effects (kumoproductions' -r push)
+EXE="C:\\Program Files\\Adobe\\@AEDIR@\\Support Files\\@EXE@"
 args=()
 for a in "$@"; do
   case "$a" in /*) a="Z:${a//\//\\}" ;; esac
   args+=("$a")
 done
-exec "@WINE@" "C:\\Program Files\\Adobe\\@AEDIR@\\Support Files\\@EXE@" "${args[@]}"
+via_lindobe() {  # lindobe run puts the program's output in its log and prints "log: <file>"
+  local out rc log
+  out=$("$LINDOBE" run "$@"); rc=$?
+  log=$(printf '%s\n' "$out" | sed -n 's/^log: //p' | tail -1)
+  [ -n "$log" ] && [ -f "$log" ] && cat "$log"
+  return $rc
+}
+if [ "$REQUIRE_RUNNING" = 1 ]; then
+  up=""
+  if [ -z "$LINDOBE" ]; then
+    for p in $(pgrep -f "Support Files.AfterFX.exe" || true); do grep -qa IPCBroker /proc/$p/cmdline 2>/dev/null || { up=1; break; }; done
+  else  # ask Wine only while its server runs for this prefix: tasklist would start Wine otherwise
+    key=$(stat -c '%d %i' "$WINEPREFIX" | awk '{printf "server-%x-%x", $1, $2}')
+    if python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).connect(sys.argv[1])' \
+         "/tmp/.wine-$(id -u)/$key/socket" 2>/dev/null; then
+      via_lindobe tasklist.exe /fo csv /nh 2>/dev/null | grep -qi '^"AfterFX.exe"' && up=1
+    fi
+  fi
+  [ -n "$up" ] || { echo "After Effects is not running under LinDobe" >&2; exit 3; }
+fi
+[ -z "$LINDOBE" ] && exec "@WINE@" "$EXE" "${args[@]}"
+via_lindobe "$EXE" "${args[@]}"

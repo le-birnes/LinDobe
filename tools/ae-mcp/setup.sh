@@ -1,10 +1,13 @@
 #!/bin/bash
 # lindobe-ae-mcp setup: one MCP server for After Effects under LinDobe, built from two community servers.
-#   setup.sh [--prefix DIR] [--home DIR] [--wine PATH]     install or update (After Effects closed)
+#   setup.sh [--prefix DIR] [--home DIR] [--wine PATH] [--lindobe PATH]   install or update (After Effects closed)
 #   setup.sh --uninstall [--prefix DIR] [--home DIR]       remove the agent from After Effects and the built servers
 # Fetches kumoproductions/mcp-aftereffects and a-y-ibrahim/after-effects-mcp (both MIT) at the commits below,
 # builds them with npm (install scripts off), and installs LinDobe's resident agent into each After Effects version's
-# Scripts/Startup folder in the prefix. Needs git, Node 18+ and npm.
+# Scripts/Startup folder in the prefix. Needs Node 18+ and npm; git, or curl and tar.
+# --lindobe PATH (the Flatpak): After Effects' programs run through "lindobe run", which hands them to the sandbox
+# that already runs Wine for the prefix, instead of starting Wine in the server's own sandbox (#63).
+# MCP_SERVE_CMD: the command that MCP clients should start (default: node <home>/lindobe-ae-mcp.mjs).
 set -euo pipefail
 KUMO_URL=${KUMO_URL:-https://github.com/kumoproductions/mcp-aftereffects}
 KUMO_REV=${KUMO_REV:-73fea51220c9b2a8a5afbb95e50c37e0ad08e978}
@@ -15,14 +18,16 @@ HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 PREFIX=${WINEPREFIX:-${LINDOBE_HOME:-$HOME/.local/share/lindobe}/prefix}
 HOME_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/lindobe/ae-mcp
 WINE_BIN=""
+LINDOBE_BIN=""
 UNINSTALL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --prefix) PREFIX=$2; shift 2 ;;
     --home) HOME_DIR=$2; shift 2 ;;
     --wine) WINE_BIN=$2; shift 2 ;;
+    --lindobe) LINDOBE_BIN=$2; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n 2,7p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,10p "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -69,10 +74,19 @@ AEDIR=$(cd "$PREFIX/drive_c/Program Files/Adobe" 2>/dev/null && ls -d "Adobe Aft
 mkdir -p "$HOME_DIR/upstream" "$HOME_DIR/ae" "$HOME_DIR/bin"
 fetch() {  # name url rev
   local d="$HOME_DIR/upstream/$1"
-  [ -d "$d/.git" ] || git clone -q "$2" "$d"
-  git -C "$d" fetch -q origin "$3" 2>/dev/null || git -C "$d" fetch -q origin
-  git -C "$d" -c advice.detachedHead=false checkout -q --force "$3"
-  echo "$1: $(git -C "$d" log -1 --format='%h %cs')"
+  if command -v git >/dev/null; then
+    [ -d "$d/.git" ] || { rm -rf "${d:?}"; git clone -q "$2" "$d"; }
+    git -C "$d" fetch -q origin "$3" 2>/dev/null || git -C "$d" fetch -q origin
+    git -C "$d" -c advice.detachedHead=false checkout -q --force "$3"
+    echo "$1: $(git -C "$d" log -1 --format='%h %cs')"
+  else  # no git (the Flatpak runtime has none): GitHub's archive of the same commit
+    [ "$(cat "$d/.lindobe-rev" 2>/dev/null)" = "$3" ] && { echo "$1: ${3:0:7} (archive, kept)"; return; }
+    rm -rf "${d:?}"; mkdir -p "$d"
+    curl -fsSL "${2%.git}/archive/$3.tar.gz" | tar -xz --strip-components=1 -C "$d" ||
+      { echo "$1: download failed: ${2%.git}/archive/$3.tar.gz" >&2; exit 1; }
+    echo "$3" > "$d/.lindobe-rev"
+    echo "$1: ${3:0:7} (archive)"
+  fi
 }
 fetch kumoproductions "$KUMO_URL" "$KUMO_REV"
 fetch a-y-ibrahim "$AYI_URL" "$AYI_REV"
@@ -92,11 +106,8 @@ node "$HOME_DIR/gen-headless.mjs" "$HOME_DIR/upstream/a-y-ibrahim/src/scripts/mc
 
 # Wine wrappers: kumoproductions' -r push (only into a running After Effects) and a-y-ibrahim's aerender
 wrapper() {  # name exe require-running
-  local req=""
-  [ "$3" = 1 ] && req='for p in $(pgrep -f "Support Files.AfterFX.exe" || true); do grep -qa IPCBroker /proc/$p/cmdline 2>/dev/null || { up=1; break; }; done
-[ -n "${up:-}" ] || { echo "After Effects is not running under LinDobe" >&2; exit 3; }'
   sed -e "s|@NAME@|$1|" -e "s|@EXE@|$2|g" -e "s|@PREFIX@|$PREFIX|" -e "s|@WINE@|$WINE_BIN|" -e "s|@AEDIR@|$AEDIR|" \
-      "$HERE/bin/wine-exe.in" | awk -v req="$req" '{ if ($0 == "@REQUIRE_RUNNING@") print req; else print }' > "$HOME_DIR/bin/$1"
+      -e "s|@LINDOBE@|$LINDOBE_BIN|" -e "s|@REQUIRE_RUNNING@|$3|" "$HERE/bin/wine-exe.in" > "$HOME_DIR/bin/$1"
   chmod +x "$HOME_DIR/bin/$1"
 }
 wrapper afterfx AfterFX.exe 1
@@ -147,5 +158,7 @@ done
 
 echo
 echo "Installed in $HOME_DIR (agent in $n After Effects version(s)). Start After Effects with LinDobe, then add the server:"
-echo "  Claude Code:  claude mcp add after-effects -- node $HOME_DIR/lindobe-ae-mcp.mjs"
-echo "  JSON config:  { \"mcpServers\": { \"after-effects\": { \"command\": \"node\", \"args\": [\"$HOME_DIR/lindobe-ae-mcp.mjs\"] } } }"
+read -ra serve <<< "${MCP_SERVE_CMD:-node $HOME_DIR/lindobe-ae-mcp.mjs}"
+json_args=$(printf ', "%s"' "${serve[@]:1}"); json_args=${json_args#, }
+echo "  Claude Code:  claude mcp add after-effects -- ${serve[*]}"
+echo "  JSON config:  { \"mcpServers\": { \"after-effects\": { \"command\": \"${serve[0]}\", \"args\": [$json_args] } } }"

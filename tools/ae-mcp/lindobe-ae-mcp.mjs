@@ -9,6 +9,7 @@
 // Protocol: MCP over stdio (newline-delimited JSON-RPC). No dependencies beyond Node 18+.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -138,7 +139,26 @@ function heartbeats() {
   } catch {}
   return out.filter((h) => h.ageSeconds < 60);
 }
-function aeRunning() {
+function wineServerUp() {  // the prefix's Wine server accepts connections (works from any Flatpak sandbox of the app)
+  let sock;
+  try {
+    const st = fs.statSync(cfg.prefix);
+    sock = `/tmp/.wine-${process.getuid()}/server-${st.dev.toString(16)}-${st.ino.toString(16)}/socket`;
+  } catch { return Promise.resolve(false); }
+  return new Promise((resolve) => {
+    const c = net.connect(sock, () => { c.destroy(); resolve(true); });
+    c.on("error", () => resolve(false));
+    c.setTimeout(1000, () => { c.destroy(); resolve(false); });
+  });
+}
+async function aeRunning() {
+  // The agent's heartbeat: written every second, but not while After Effects is busy with a long command
+  const hb = heartbeats();
+  if (hb.some((h) => h.ageSeconds < 10)) return true;
+  if (procHasAe()) return true;                   // outside the Flatpak: the process itself
+  return hb.length > 0 && await wineServerUp();   // a busy agent, while Wine still runs for this prefix
+}
+function procHasAe() {
   try {
     for (const pid of fs.readdirSync("/proc")) {
       if (!/^\d+$/.test(pid)) continue;
@@ -151,7 +171,7 @@ function aeRunning() {
 async function status() {
   await Promise.allSettled(children.map((c) => c.start()));
   const s = {
-    lindobeAeMcp: VERSION, prefix: cfg.prefix, afterEffects: cfg.aeDir, afterEffectsRunning: aeRunning(),
+    lindobeAeMcp: VERSION, prefix: cfg.prefix, afterEffects: cfg.aeDir, afterEffectsRunning: await aeRunning(),
     kumoproductions: { server: kumo.error || (kumo.tools.length ? "up, " + kumo.tools.length + " tools" : "not started"),
                        liveAgents: heartbeats() },
     "a-y-ibrahim": { server: ayi.error || (ayi.tools.length ? "up, " + ayi.tools.length + " tools" : "not started"),
@@ -172,8 +192,8 @@ async function status() {
 
 async function callTool(name, args) {
   if (name === STATUS_TOOL.name) return { content: [{ type: "text", text: JSON.stringify(walk(await status(), winToLinux), null, 2) }] };
-  if (!aeRunning()) return { content: [{ type: "text", text: "After Effects is not running under LinDobe. Start it " +
-    "(the agent starts with it), then try again. lindobe_ae_status shows the connection." }], isError: true };
+  if (!(await aeRunning())) return { content: [{ type: "text", text: "After Effects is not running under LinDobe, or its agent does not answer. Start it " +
+    "(the agent starts with it; close any open dialog in it), then try again. lindobe_ae_status shows the connection." }], isError: true };
   if (!route.size) await listTools();
   const c = route.get(name);
   if (!c) return { content: [{ type: "text", text: "Unknown tool: " + name }], isError: true };
