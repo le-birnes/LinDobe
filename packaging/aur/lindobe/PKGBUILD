@@ -1,6 +1,6 @@
 # Maintainer: LinDobe contributors (see https://github.com/le-birnes/LinDobe)
 pkgname=lindobe
-pkgver=0.7.7
+pkgver=0.7.8
 _winever=11.20
 pkgrel=1
 pkgdesc="LinDobe: Wine ${_winever} with patches for Adobe Creative Cloud apps (Photoshop, Illustrator, Premiere Pro, Audition, Media Encoder)"
@@ -30,6 +30,9 @@ optdepends=(
   'vulkan-radeon: AMD GPU'
   'p7zip: application icons for the desktop menu entries'
   'python-pillow: application icons for the desktop menu entries'
+  'nodejs: lindobe mcp aftereffects (AI assistants in After Effects)'
+  'npm: lindobe mcp aftereffects'
+  'git: lindobe mcp aftereffects'
 )
 source=("lindobe-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         "https://dl.winehq.org/wine/source/11.x/wine-${_winever}.tar.xz")

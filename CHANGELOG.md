@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.8 - 2026-12-11
 
 - **After Effects can now be used by AI assistants (MCP).** `lindobe mcp aftereffects setup` connects After Effects to Claude, Cursor and other MCP clients. It runs two community projects, kumoproductions/mcp-aftereffects and a-y-ibrahim/after-effects-mcp, together as one server with one agent inside After Effects, so no panel has to stay open, and it handles the Linux and Windows paths between them. Tested in After Effects 2027: building comps, effects, audio-driven animation, frame renders and aerender. See [After Effects and AI assistants](docs/AFTER-EFFECTS-MCP.md).
 
