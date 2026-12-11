@@ -223,6 +223,9 @@ nothing has to be set up again.
   tick "delete data"). Optional, if you want the data under the new name: with both apps closed,
   `mv ~/.var/app/io.github.le_birnes.AdobeWine ~/.var/app/io.github.le_birnes.LinDobe` before you first open
   the new app.
+  Permissions you changed with `flatpak override` stay with the old ID. See them with
+  `flatpak override --user --show io.github.le_birnes.AdobeWine` and repeat them for
+  `io.github.le_birnes.LinDobe` (for example `flatpak override --user --nofilesystem=home io.github.le_birnes.LinDobe`).
 
 ## Uninstalling
 

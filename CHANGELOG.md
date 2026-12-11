@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Acrobat's smaller updates install too.** Besides full updates, Adobe's updater downloads small "incremental" updates made on top of the last full one (`AcrobatDCx64Upd…_incr.msp`). Those reported success and changed no file: Wine dropped the full update they build on, and then counted their files inside the full update's range, so every file change was skipped. Both are fixed (patch 0244, #116). Tested with 26.003.22110 updated to 26.003.22210 on an install without Acrobat's setup files, as Creative Cloud leaves it.
+- **Flatpak: `lindobe` commands no longer wait forever** when the sandbox that runs Wine has gone but a Wine process still holds its request pipe. Wine processes no longer keep that pipe open, and a request nobody reads gives up after 30 seconds and says to run `flatpak kill` (#63).
+- Docs: after moving to the new Flatpak ID, permissions changed with `flatpak override` have to be set again for `io.github.le_birnes.LinDobe` ([INSTALL.md](docs/INSTALL.md#coming-from-lindobe-06-or-earlier)).
+
 ## 0.7.2 - 2026-12-10
 
 - **Desktops without a compositor: no black strips over see-through windows.** Windows that are partly transparent (Acrobat's dimmed window behind "What's new", menu shadows) were drawn with their faint parts solid black when the desktop runs no compositor, because X can't blend them there. Those faint parts are now left out (patch 0243, #63). Desktops with a compositor (KDE, GNOME, most Wayland sessions) are unchanged.

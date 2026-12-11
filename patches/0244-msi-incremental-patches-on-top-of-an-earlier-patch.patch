@@ -1,0 +1,303 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] msi: Apply an incremental patch on top of the earlier patch it was made from.
+
+Acrobat's incremental updates (AcrobatDCx64UpdNNN_incr.msp) "installed" with success and no file changed (#116).
+An incremental patch is made against the version a registered full patch produces (its transform goes from
+26.003.22110, the version the full patch makes), and it is in the same family with a higher sequence and
+msidbPatchSequenceSupersedeEarlier set. Two changes:
+
+- Supersedence (0242) no longer drops a registered patch when the new patch's first transform starts from the
+  version that patch makes (summary PID_REVNUMBER): the new patch builds on it and needs it applied first.
+- Both patches number their File and Patch rows from 8000, the base package's end. The full patch's media end above
+  MSI_INITIAL_MEDIA_TRANSFORM_OFFSET (17762), so its rows keep their numbers; patch_set_offsets then moved the
+  incremental patch's rows together with the full patch's rows in the same range, to 10000, inside the full patch's
+  media. The deltas were looked up on the full patch's (registered) cabinet and skipped. Now only rows the current
+  transform added or moved are renumbered (a snapshot of File and Patch sequences is taken before each transform),
+  and they go above the highest existing media range at or past the offset.
+
+Acrobat 26.003.22110 (from AcrobatDCx64Upd2600322110.msp), with the setup files removed and the install source gone
+as a Creative Cloud install leaves them, + AcrobatDCx64Upd2600322210_incr.msp (msiexec /p ... /qn) in a copy of the
+prefix: before, success and 0 deltas applied (Acrobat.exe 26.3.22110.0, DisplayVersion 26.003.22210); after, 974
+rows moved by 9763, 187 deltas applied, Acrobat.exe 26.3.22210.0, Acrobat starts. Unchanged: 26.002.22031 +
+AcrobatDCx64Upd2600322210.msp (227 deltas direct, 157 to the original file). Wine's msi tests not run (this tree is
+configured with --disable-tests).
+---
+ dlls/msi/patch.c | 176 +++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 168 insertions(+), 8 deletions(-)
+
+--- a/dlls/msi/patch.c
++++ b/dlls/msi/patch.c
+@@ -408,12 +408,76 @@
+     UINT sequence;
+ };
+ 
++/* (key, sequence) pairs of File or Patch rows from before a patch's transform, sorted for bsearch */
++struct seq_row
++{
++    WCHAR *key;
++    UINT sequence;
++};
++
++struct seq_snapshot
++{
++    struct seq_row *rows;
++    UINT count;
++};
++
++static int __cdecl seq_row_cmp( const void *a, const void *b )
++{
++    const struct seq_row *x = a, *y = b;
++    if (x->sequence != y->sequence) return x->sequence < y->sequence ? -1 : 1;
++    return wcscmp( x->key, y->key );
++}
++
++static void seq_snapshot_take( MSIDATABASE *db, const WCHAR *query, struct seq_snapshot *snap )
++{
++    MSIQUERY *view;
++    MSIRECORD *rec;
++    UINT size = 0;
++
++    snap->rows = NULL;
++    snap->count = 0;
++    if (MSI_DatabaseOpenViewW( db, query, &view )) return;
++    if (!MSI_ViewExecute( view, 0 ))
++    {
++        while (!MSI_ViewFetch( view, &rec ))
++        {
++            if (snap->count == size)
++            {
++                struct seq_row *rows = realloc( snap->rows, (size = max( 1024, size * 2 )) * sizeof(*rows) );
++                if (!rows) { msiobj_release( &rec->hdr ); break; }
++                snap->rows = rows;
++            }
++            snap->rows[snap->count].key = msi_dup_record_field( rec, 1 );
++            snap->rows[snap->count].sequence = MSI_RecordGetInteger( rec, 2 );
++            if (snap->rows[snap->count].key) snap->count++;
++            msiobj_release( &rec->hdr );
++        }
++    }
++    msiobj_release( &view->hdr );
++    if (snap->count) qsort( snap->rows, snap->count, sizeof(*snap->rows), seq_row_cmp );
++}
++
++static BOOL seq_snapshot_has( const struct seq_snapshot *snap, const WCHAR *key, UINT sequence )
++{
++    struct seq_row row = { (WCHAR *)key, sequence };
++    return snap && snap->count && key && bsearch( &row, snap->rows, snap->count, sizeof(row), seq_row_cmp );
++}
++
++static void seq_snapshot_free( struct seq_snapshot *snap )
++{
++    UINT i;
++    for (i = 0; i < snap->count; i++) free( snap->rows[i].key );
++    free( snap->rows );
++}
++
+ struct patch_offset_list
+ {
+     struct list files;
+     struct list patches;
+     UINT count, min, max;
+     UINT offset_to_apply;
++    /* rows that were there before this patch's transform: an earlier patch's, not to be moved again */
++    const struct seq_snapshot *old_files, *old_patches;
+ };
+ 
+ static struct patch_offset_list *patch_offset_list_create( void )
+@@ -423,6 +487,7 @@
+     list_init( &pos->patches );
+     pos->count = pos->max = 0;
+     pos->min = 999999;
++    pos->old_files = pos->old_patches = NULL;
+     return pos;
+ }
+ 
+@@ -463,8 +528,14 @@
+ 
+     while (MSI_ViewFetch( view, &rec ) == ERROR_SUCCESS)
+     {
+-        struct patch_offset *po = malloc( sizeof(struct patch_offset) );
++        struct patch_offset *po;
+ 
++        if (seq_snapshot_has( pos->old_patches, MSI_RecordGetString( rec, 1 ), MSI_RecordGetInteger( rec, 2 ) ))
++        {
++            msiobj_release( &rec->hdr );
++            continue;
++        }
++        po = malloc( sizeof(struct patch_offset) );
+         po->name     = msi_dup_record_field( rec, 1 );
+         po->sequence = MSI_RecordGetInteger( rec, 2 );
+         pos->min = min( pos->min, po->sequence );
+@@ -498,7 +569,8 @@
+     while (MSI_ViewFetch( view, &rec ) == ERROR_SUCCESS)
+     {
+         UINT attributes = MSI_RecordGetInteger( rec, 7 );
+-        if (attributes & msidbFileAttributesPatchAdded)
++        if ((attributes & msidbFileAttributesPatchAdded) &&
++            !seq_snapshot_has( pos->old_files, MSI_RecordGetString( rec, 1 ), MSI_RecordGetInteger( rec, 8 ) ))
+         {
+             struct patch_offset *po = malloc( sizeof(struct patch_offset) );
+ 
+@@ -753,12 +825,34 @@
+     return r;
+ }
+ 
+-static UINT patch_set_offsets( MSIDATABASE *db, MSIPATCHINFO *patch )
++static UINT patch_set_offsets( MSIDATABASE *db, MSIPATCHINFO *patch, const struct seq_snapshot *old_files,
++                               const struct seq_snapshot *old_patches )
+ {
+     MSIQUERY *view;
+     MSIRECORD *rec;
+     UINT r;
+ 
++    /* A patch whose media already lie above MSI_INITIAL_MEDIA_TRANSFORM_OFFSET keeps its own sequences (Acrobat's
++     * full update: 8000-17762). The next patch must be moved above those, not to the start of that range. */
++    if (!MSI_DatabaseOpenViewW( db, L"SELECT `LastSequence` FROM `Media` WHERE `LastSequence` >= ?", &view ))
++    {
++        rec = MSI_CreateRecord( 1 );
++        MSI_RecordSetInteger( rec, 1, MSI_INITIAL_MEDIA_TRANSFORM_OFFSET );
++        r = MSI_ViewExecute( view, rec );
++        msiobj_release( &rec->hdr );
++        if (!r)
++        {
++            while (!MSI_ViewFetch( view, &rec ))
++            {
++                UINT last = MSI_RecordGetInteger( rec, 1 );
++                if (last != MSI_NULL_INTEGER && last >= db->media_transform_offset)
++                    db->media_transform_offset = last + 1;
++                msiobj_release( &rec->hdr );
++            }
++        }
++        msiobj_release( &view->hdr );
++    }
++
+     r = MSI_DatabaseOpenViewW( db, patch_media_query, &view );
+     if (r != ERROR_SUCCESS)
+         return r;
+@@ -779,10 +873,13 @@
+             continue;
+         }
+         pos = patch_offset_list_create();
++        pos->old_files = old_files;
++        pos->old_patches = old_patches;
+         patch_offset_get_files( db, last_sequence, pos );
+         patch_offset_get_filepatches( db, last_sequence, pos );
+ 
+         offset = db->media_transform_offset - pos->min;
++        TRACE("%u rows from %u to %u, moved by %u\n", pos->count, pos->min, pos->max, offset);
+         last_sequence = offset + pos->max;
+ 
+         last_sequence += pos->min;
+@@ -845,13 +942,19 @@
+     substorage = msi_split_string( patch->transforms, ';' );
+     for (i = 0; substorage && substorage[i] && r == ERROR_SUCCESS; i++)
+     {
++        struct seq_snapshot old_files, old_patches;
++
++        seq_snapshot_take( package->db, L"SELECT `File`, `Sequence` FROM `File`", &old_files );
++        seq_snapshot_take( package->db, L"SELECT `File_`, `Sequence` FROM `Patch`", &old_patches );
+         r = apply_substorage_transform( package, patch_db, substorage[i] );
+         if (r == ERROR_SUCCESS)
+         {
+-            r = patch_set_offsets( package->db, patch );
++            r = patch_set_offsets( package->db, patch, &old_files, &old_patches );
+             if (r == ERROR_SUCCESS)
+                 r = patch_add_media( package, patch_db->storage, patch );
+         }
++        seq_snapshot_free( &old_files );
++        seq_snapshot_free( &old_patches );
+     }
+     free( substorage );
+     if (r != ERROR_SUCCESS)
+@@ -1069,14 +1172,71 @@
+     return !seq->product || !seq->product[0] || !product || !wcsicmp( seq->product, product );
+ }
+ 
++/* The product versions a patch's first transform goes from and to: its summary's PID_REVNUMBER is
++ * "{ProductCode}TargetVersion;{ProductCode}UpgradedVersion;..." */
++static BOOL get_patch_versions( const WCHAR *file, WCHAR *target, WCHAR *upgraded, DWORD len )
++{
++    MSIDATABASE *db;
++    MSISUMMARYINFO *si, *tsi;
++    WCHAR *transforms = NULL, *name, *end, *rev = NULL, *p, *q;
++    IStorage *stg;
++    BOOL ret = FALSE;
++
++    if (MSI_OpenDatabaseW( file, MSIDBOPEN_READONLY + MSIDBOPEN_PATCHFILE, &db )) return FALSE;
++    if (!msi_get_suminfo( db->storage, 0, &si ))
++    {
++        transforms = msi_suminfo_dup_string( si, PID_LASTAUTHOR );
++        msiobj_release( &si->hdr );
++    }
++    if (transforms && (name = transforms)[0] == ':')
++    {
++        name++;
++        if ((end = wcschr( name, ';' ))) *end = 0;
++        if (SUCCEEDED(IStorage_OpenStorage( db->storage, name, NULL, STGM_SHARE_EXCLUSIVE, NULL, 0, &stg )))
++        {
++            if (!msi_get_suminfo( stg, 0, &tsi ))
++            {
++                rev = msi_suminfo_dup_string( tsi, PID_REVNUMBER );
++                msiobj_release( &tsi->hdr );
++            }
++            IStorage_Release( stg );
++        }
++    }
++    if (rev && (p = wcschr( rev, '}' )) && (q = wcschr( ++p, ';' )))
++    {
++        lstrcpynW( target, p, min( len, q - p + 1 ) );
++        if ((p = wcschr( q, '}' )) && (q = wcschr( ++p, ';' )))
++        {
++            lstrcpynW( upgraded, p, min( len, q - p + 1 ) );
++            ret = TRUE;
++        }
++    }
++    free( rev );
++    free( transforms );
++    msiobj_release( &db->hdr );
++    return ret;
++}
++
+ /* TRUE if the patch in "other" supersedes one with these sequences: the same family, a higher sequence, and
+- * msidbPatchSequenceSupersedeEarlier set */
+-static BOOL supersedes( const WCHAR *other, const struct patch_sequence *seq, UINT count, const WCHAR *product )
++ * msidbPatchSequenceSupersedeEarlier set. A patch made on top of the earlier one (its transforms go from the version
++ * the earlier one makes, as Acrobat's incremental "_incr" updates do) needs it applied first, so it supersedes
++ * nothing: dropping the earlier patch left its transforms with no product to match. */
++static BOOL supersedes( const WCHAR *other, const WCHAR *self, const struct patch_sequence *seq, UINT count,
++                        const WCHAR *product )
+ {
++    WCHAR other_target[64], other_upgraded[64], self_target[64], self_upgraded[64];
+     struct patch_sequence *oseq;
+     UINT ocount, i, j;
+     BOOL ret = FALSE;
+ 
++    if (get_patch_versions( other, other_target, other_upgraded, ARRAY_SIZE(other_target) ) &&
++        get_patch_versions( self, self_target, self_upgraded, ARRAY_SIZE(self_target) ) &&
++        !wcscmp( other_target, self_upgraded ))
++    {
++        TRACE("%s goes from %s, the version %s makes: it builds on it\n", debugstr_w(other),
++              debugstr_w(other_target), debugstr_w(self));
++        return FALSE;
++    }
+     if (get_patch_sequences( other, &oseq, &ocount )) return FALSE;
+     for (i = 0; i < ocount && !ret; i++)
+     {
+@@ -1112,7 +1272,7 @@
+ 
+     if (msi_pending_patches && (pending = msi_split_string( msi_pending_patches, ';' )))
+     {
+-        for (i = 0; pending[i] && !ret; i++) ret = supersedes( pending[i], seq, count, package->ProductCode );
++        for (i = 0; pending[i] && !ret; i++) ret = supersedes( pending[i], file, seq, count, package->ProductCode );
+         free( pending );
+     }
+     for (i = 0; !ret; i++)
+@@ -1124,7 +1284,7 @@
+         len = ARRAY_SIZE(other);
+         if (MsiGetPatchInfoExW( other_code, package->ProductCode, NULL, package->Context,
+                                 INSTALLPROPERTY_LOCALPACKAGEW, other, &len )) continue;
+-        ret = supersedes( other, seq, count, package->ProductCode );
++        ret = supersedes( other, file, seq, count, package->ProductCode );
+     }
+     free_patch_sequences( seq, count );
+     if (ret) TRACE("not applying superseded patch %s\n", debugstr_w(patch_code));

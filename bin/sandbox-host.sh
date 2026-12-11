@@ -39,6 +39,14 @@ PY
 }
 
 # Environment worth carrying to the host: Wine and LinDobe settings the user may set per launch.
+aw_requests_unread() {  # bytes still waiting in the request FIFO: a reader holds it, but nobody reads
+  python3 - "$1/requests" <<'PY' 2>/dev/null
+import fcntl, os, struct, sys, termios
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_NONBLOCK)
+sys.exit(0 if struct.unpack('i', fcntl.ioctl(fd, termios.FIONREAD, b'\0' * 4))[0] > 0 else 1)
+PY
+}
+
 aw_env_names() { compgen -e | grep -E '^(WINEDEBUG|WINEDLLOVERRIDES|WINE_[A-Z0-9_]+|LINDOBE_[A-Z0-9_]+|DXVK_[A-Z0-9_]+|VKD3D_[A-Z0-9_]+|REPORTS|LANG|LC_[A-Z]+)$' | grep -vE '^(LINDOBE_SRC|LINDOBE_RUNTIME)$'; }
 
 aw_forward() {  # hand "lindobe $@" to the host sandbox; exits with its exit code
@@ -53,10 +61,16 @@ aw_forward() {  # hand "lindobe $@" to the host sandbox; exits with its exit cod
   mkfifo "$req/out"
   echo "$req" > "$dir/requests"
   cat "$req/out" &                        # the host writes the command's output here, then closes it
-  local catpid=$!
+  local catpid=$! unread=0
   while kill -0 "$catpid" 2>/dev/null; do   # stop waiting if the host sandbox goes away
     sleep 2
     aw_broker_alive "$dir" || { sleep 1; kill "$catpid" 2>/dev/null; break; }
+    if aw_requests_unread "$dir"; then unread=$((unread + 2)); else unread=0; fi
+    if [ $unread -ge 30 ]; then             # the FIFO is held open, but no broker reads it
+      kill "$catpid" 2>/dev/null
+      echo "The LinDobe sandbox that runs Wine did not answer. Run: flatpak kill ${FLATPAK_ID:-io.github.le_birnes.LinDobe}" >&2
+      break
+    fi
   done
   wait "$catpid" 2>/dev/null
   for _ in $(seq 20); do [ -f "$req/rc" ] && break; sleep 0.1; done
@@ -73,6 +87,8 @@ aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gon
       case "$req" in "$dir"/req.*) ;; *) continue ;; esac
       [ -f "$req/argv" ] || continue
       (
+        exec 3>&-                             # Wine started from here must not keep the request FIFO open: a
+                                              # reader left behind once the broker is gone makes requests hang (#63)
         cd "$(cat "$req/cwd" 2>/dev/null)" 2>/dev/null || cd ~ || exit
         # shellcheck disable=SC1091
         [ -f "$req/env" ] && source "$req/env"
