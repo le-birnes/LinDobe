@@ -124,6 +124,11 @@ class LauncherTests(unittest.TestCase):
         return [call for call in map(json.loads, log.read_text().splitlines())
                 if call[0] == name] if log.exists() else []
 
+    def launches(self):
+        """Wine calls that start a program. The launcher also asks Wine for its process list (tasklist): before a
+        start, to find an app stuck closing, and after the app exits, to end Adobe's background helpers."""
+        return [call for call in self.calls('wine') if call[1][:1] not in (['tasklist'], ['taskkill'])]
+
     def assert_not_killed(self):
         self.assertFalse(any(call[1][0] == 'taskkill' for call in self.calls('wine')))
 
@@ -135,7 +140,7 @@ class LauncherTests(unittest.TestCase):
             with self.subTest(app=command):
                 self.env['TEST_EXE'] = executable.rsplit('/', 1)[-1]
                 self.run_script('bin/lindobe', command, self.file)
-                self.assertEqual(self.calls('wine')[-1][1][-1],
+                self.assertEqual(self.launches()[-1][1][-1],
                                  'Z:' + str(self.file).replace('/', '\\'))
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
@@ -150,7 +155,7 @@ class LauncherTests(unittest.TestCase):
         other.touch()
         self.env.update(TEST_RUNNING='1', TEST_WINDOWS='1')
         self.run_script('bin/lindobe', 'photoshop', self.file, other)
-        self.assertEqual(self.calls('wine')[-1][1][1:],
+        self.assertEqual(self.launches()[-1][1][1:],
                          ['Z:' + str(path).replace('/', '\\') for path in (self.file, other)])
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
@@ -204,9 +209,9 @@ class LauncherTests(unittest.TestCase):
     def launch_handler(self, handler):
         self.gio(handler, URI)
         deadline = time.monotonic() + 5
-        while not self.calls('wine') and time.monotonic() < deadline:
+        while not self.launches() and time.monotonic() < deadline:
             time.sleep(0.02)
-        calls = self.calls('wine')
+        calls = self.launches()
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][1], [str(self.prefix / 'drive_c/Program Files/'
                                         'Mister Horse Product Manager/ProductManager.exe'), URI])
@@ -246,7 +251,7 @@ class LauncherTests(unittest.TestCase):
             with self.subTest(program=program):
                 self.run_script('bin/lindobe', 'run', program, project)
                 self.assertEqual((self.state / 'wine-cwd').read_text(), str(self.prefix / 'drive_c'))
-                self.assertEqual(self.calls('wine')[-1][1][-1], 'Z:' + str(project.resolve()).replace('/', '\\'))
+                self.assertEqual(self.launches()[-1][1][-1], 'Z:' + str(project.resolve()).replace('/', '\\'))
 
     def test_other_programs_keep_the_callers_working_directory(self):
         self.run_script('bin/lindobe', 'run', r'C:\Other\ProductManager.exe')
@@ -339,12 +344,12 @@ class LauncherTests(unittest.TestCase):
         self.install_native_apps(set(files.values()))
         for path, command in files.items():
             with self.subTest(file=path.name):
-                before = len(self.calls('wine'))
+                before = len(self.launches())
                 self.gio('launch-file', path)
                 deadline = time.monotonic() + 5
-                while len(self.calls('wine')) < before + 2 and time.monotonic() < deadline:
+                while len(self.launches()) < before + 1 and time.monotonic() < deadline:
                     time.sleep(0.02)
-                call = self.calls('wine')[-1]
+                call = self.launches()[-1]
                 entry = next(line.split('|') for line in (self.source / 'config/apps.txt').read_text().splitlines()
                              if line.startswith(command + '|'))
                 executable = 'C:\\Program Files\\Adobe\\' + '/'.join(
@@ -360,12 +365,12 @@ class LauncherTests(unittest.TestCase):
         project.write_text('test')
         self.gio('launch-file', project)
         deadline = time.monotonic() + 5
-        while len(self.calls('wine')) < 2 and time.monotonic() < deadline:
+        while not self.launches() and time.monotonic() < deadline:
             time.sleep(0.02)
         self.assertEqual(self.calls('flatpak')[0][1],
                          ['run', '--command=lindobe', 'io.github.le_birnes.LinDobe',
                           'aftereffects', str(project)])
-        self.assertEqual(self.calls('wine')[-1][1][-1], 'Z:' + str(project).replace('/', '\\'))
+        self.assertEqual(self.launches()[-1][1][-1], 'Z:' + str(project).replace('/', '\\'))
 
     def test_native_registration_preserves_preferences_and_removes_only_owned_types(self):
         self.install_native_apps({'aftereffects', 'indesign'})
