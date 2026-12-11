@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.2 - 2026-12-10
 
 - **Desktops without a compositor: no black strips over see-through windows.** Windows that are partly transparent (Acrobat's dimmed window behind "What's new", menu shadows) were drawn with their faint parts solid black when the desktop runs no compositor, because X can't blend them there. Those faint parts are now left out (patch 0243, #63). Desktops with a compositor (KDE, GNOME, most Wayland sessions) are unchanged.
 
