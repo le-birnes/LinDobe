@@ -26,7 +26,7 @@ optdepends=(
   'python-pillow: application icons for the desktop menu entries'
 )
 source=("${url}/releases/download/v${pkgver}/lindobe-${pkgver}-x86_64.tar.zst")
-sha256sums=('fe365f34efdccfe4312cb63396b931709c3a6c858b91596129e1eb4dc4c21e8e')
+sha256sums=('2672a65091ca95cbc2af1f21e05fde032bb780542459d4ed415022863c546dcb')
 
 package() {
   cp -a "$srcdir/opt" "$pkgdir/"
