@@ -19,12 +19,15 @@ authors: if a tool misbehaves in a way that is not about Linux, their projects a
 
 ## Setup
 
-Needs Node 18 or newer, npm and git on your system (`sudo pacman -S nodejs npm git` on Arch). After Effects must be
-installed and started once with LinDobe. Close After Effects, then:
+The Flatpak includes everything this needs. With the Arch package or the tarball, install Node 18 or newer and npm
+(`sudo pacman -S nodejs npm git` on Arch; without git, setup downloads the same versions with curl). After Effects
+must be installed and started once with LinDobe. Close After Effects, then:
 
 ```sh
 lindobe mcp aftereffects setup
 ```
+
+(Flatpak: `flatpak run --command=lindobe io.github.le_birnes.LinDobe mcp aftereffects setup`.)
 
 This downloads both projects at tested versions into `~/.local/share/lindobe/ae-mcp`, builds them (npm install
 scripts off) and adds LinDobe's agent to After Effects' startup scripts in your prefix. It turns on After Effects'
@@ -32,7 +35,9 @@ scripts off) and adds LinDobe's agent to After Effects' startup scripts in your 
 the server to your assistant, for example:
 
 ```sh
-claude mcp add after-effects -- node ~/.local/share/lindobe/ae-mcp/lindobe-ae-mcp.mjs
+claude mcp add after-effects -- lindobe mcp aftereffects serve
+# Flatpak:
+claude mcp add after-effects -- flatpak run --command=lindobe io.github.le_birnes.LinDobe mcp aftereffects serve
 ```
 
 Start After Effects with LinDobe as usual. The agent starts with it; no panel has to be opened.
@@ -41,7 +46,9 @@ Start After Effects with LinDobe as usual. The agent starts with it; no panel ha
 - `lindobe mcp aftereffects setup` again updates; `lindobe mcp aftereffects uninstall` removes the agent and the
   downloaded projects.
 
-The Flatpak version does not include Node, so this is for the Arch package and the prebuilt tarball for now.
+In the Flatpak, the assistant's server runs in a sandbox of its own and sends aerender and After Effects' scripting
+calls through LinDobe to the sandbox that already runs Wine, as `lindobe run` does. aerender's progress then shows up
+when it finishes rather than while it runs.
 
 ## How it works
 
@@ -67,5 +74,7 @@ your prefix can run scripts in After Effects; the folders are private to your us
   next commands until it is closed. This is After Effects' own behaviour, the same on Windows.
 - a-y-ibrahim's `animate-to-audio` writes one number per keyframe: it can drive Opacity or a slider, not Scale or
   Position.
+- In the Flatpak, After Effects reaches only your home folder, `/media`, `/mnt` and `/run/media`. A save or render to
+  a path elsewhere (say `/opt/...`) is reported as done, but nothing is written.
 - aerender uses After Effects' default output module, so the file type can differ from the extension asked for
   (H.264 gives `.mp4`).

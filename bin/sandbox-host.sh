@@ -111,7 +111,8 @@ aw_broker() {  # runs in the host sandbox until the prefix's Wine server has gon
 
 if [ -e /.flatpak-info ] && [ -z "${LINDOBE_HOSTED:-}" ] && command -v python3 >/dev/null; then
   case "$cmd" in
-    setup|launchers|report|shell|fix-signin|""|-h|--help|__broker) ;;
+    setup|launchers|report|shell|fix-signin|mcp|""|-h|--help|__broker) ;;   # mcp: its server needs stdin; it runs
+                                                                            # Adobe programs through "lindobe run"
     *)
       aw_dir=$(aw_host_dir)
       if [ -n "$aw_dir" ] && (umask 077; mkdir -p "$aw_dir"); then   # 077: Wine refuses a /tmp/.wine-<uid> others can read
