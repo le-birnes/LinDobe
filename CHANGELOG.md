@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Acrobat: no more error at every close.** Each normal exit of Acrobat ended with "Assertion failed: !context->ref" in the log and exit code 3. Acrobat closes a certificate store at exit while it still holds certificates from it; Wine freed them anyway and then stopped at its own check. The store is now kept until the last certificate is released (patch 0241, #63).
+
 ## 0.7.0 - 2026-12-10
 
 - **The last AdobeWine names are now LinDobe.** The command is `lindobe` (`adobewine` still works), the Arch packages are `lindobe` and `lindobe-bin` (they replace `adobewine` and `adobewine-bin`), the Flatpak is `io.github.le_birnes.LinDobe`, the data folder is `~/.local/share/lindobe`, the install folder `/opt/lindobe`, and the variables are `LINDOBE_*`. Nothing has to be set up again: the prefix, the installed Adobe apps and the sign-in stay. The data folder is moved in place on first start (a link stays at the old path), the Flatpak uses the old app's data where it is, the `ADOBEWINE_*` variables and `~/.config/adobewine/config` are still read, and menu entries are rewritten under the new names. Upgrade steps for each kind of install: [INSTALL.md](docs/INSTALL.md#coming-from-lindobe-06-or-earlier).

@@ -1,0 +1,64 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] crypt32: Keep a store whose contexts are still referenced, even on a forced close.
+
+CertCloseStore(CERT_CLOSE_STORE_FORCE_FLAG) freed every context of a memory, collection or provider store even when
+the application still held references to some, and Context_Free asserts that a freed context has none. Adobe
+Acrobat force-closes a collection store with 8 references still out when it exits, so every exit ended in
+"Assertion failed: !context->ref, file dlls/crypt32/context.c, line 96" and exit code 3 (#63, reported by a user).
+On Windows the flag frees the memory, and later use of those contexts is the application's error, but nothing
+checks. The store is now kept, as without the flag, until the last context is released (a WARN notes it), so there
+is neither an abort nor a use after free if the application releases them later.
+wine/tests/misc/certforce.c (a context kept, its memory store force-closed, then the context released):
+before: assertion, exit code 3; after: PASS. Acrobat: two exits with Ctrl+Q, no assertion, "kept despite FORCE"
+once per exit (2026-12-11).
+---
+ dlls/crypt32/collectionstore.c |    4 +++-
+ dlls/crypt32/provstore.c       |    4 +++-
+ dlls/crypt32/store.c           |    7 ++++++-
+ 3 files changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/dlls/crypt32/collectionstore.c b/dlls/crypt32/collectionstore.c
+--- a/dlls/crypt32/collectionstore.c
++++ b/dlls/crypt32/collectionstore.c
+@@ -56,7 +56,9 @@
+ 
+     ref = InterlockedDecrement(&cs->hdr.ref);
+     TRACE("(%p) ref=%ld\n", store, ref);
+-    if(ref && !(flags & CERT_CLOSE_STORE_FORCE_FLAG))
++    /* Still referenced: kept even with CERT_CLOSE_STORE_FORCE_FLAG, see MemStore_release. */
++    if (ref && (flags & CERT_CLOSE_STORE_FORCE_FLAG)) WARN("%p still has %ld references: kept despite FORCE\n", store, ref);
++    if (ref)
+         return ERROR_SUCCESS;
+ 
+     LIST_FOR_EACH_ENTRY_SAFE(entry, next, &cs->stores, WINE_STORE_LIST_ENTRY, entry)
+diff --git a/dlls/crypt32/provstore.c b/dlls/crypt32/provstore.c
+--- a/dlls/crypt32/provstore.c
++++ b/dlls/crypt32/provstore.c
+@@ -60,7 +60,9 @@
+     ref = InterlockedDecrement(&store->hdr.ref);
+     TRACE("(%p) ref=%ld\n", store, ref);
+ 
+-    if(ref && !(flags & CERT_CLOSE_STORE_FORCE_FLAG))
++    /* Still referenced: kept even with CERT_CLOSE_STORE_FORCE_FLAG, see MemStore_release. */
++    if (ref && (flags & CERT_CLOSE_STORE_FORCE_FLAG)) WARN("%p still has %ld references: kept despite FORCE\n", store, ref);
++    if (ref)
+         return ERROR_SUCCESS;
+ 
+     if (store->provCloseStore)
+diff --git a/dlls/crypt32/store.c b/dlls/crypt32/store.c
+--- a/dlls/crypt32/store.c
++++ b/dlls/crypt32/store.c
+@@ -375,7 +375,12 @@
+ 
+     ref = InterlockedDecrement(&store->hdr.ref);
+     TRACE("(%p) ref=%ld\n", store, ref);
+-    if(ref && !(flags & CERT_CLOSE_STORE_FORCE_FLAG))
++    /* CERT_CLOSE_STORE_FORCE_FLAG frees the contexts on Windows even if the application still holds some; using
++     * them afterwards is the application's error. Wine kept the store alive only without the flag, then freed
++     * contexts that were still referenced (assert in Context_Free: Acrobat aborted at every exit). Keep the store,
++     * and so its contexts, until their last release, as without the flag. */
++    if (ref && (flags & CERT_CLOSE_STORE_FORCE_FLAG)) WARN("%p still has %ld references: kept despite FORCE\n", cert_store, ref);
++    if (ref)
+         return (flags & CERT_CLOSE_STORE_CHECK_FLAG) ? CRYPT_E_PENDING_CLOSE : ERROR_SUCCESS;
+ 
+     free_contexts(&store->certs);
