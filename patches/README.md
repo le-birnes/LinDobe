@@ -415,6 +415,10 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   ID3DDeviceContextState kept them bound, pinning released targets and their 8x MSAA copies from 0066), and evict
   layer-cache bitmaps (0024) whose size or format no longer matches the target. After Effects, ae_fast full run then
   three rounds of three panel resizes: 2,856-2,924 MB -> 2,054 MB, rounds +254/+210/+210 -> +114/+0/+0.
+- 0241 (2026-12-11): crypt32: MemStore/Collection/ProvStore_release keep a store that still has references even with
+  CERT_CLOSE_STORE_FORCE_FLAG (a WARN notes it), instead of freeing referenced contexts and asserting in
+  Context_Free. Acrobat force-closes a collection store with 8 references out at exit (#63). tests/misc/certforce.c:
+  before assertion + exit 3, after PASS; Acrobat: two clean Ctrl+Q exits.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

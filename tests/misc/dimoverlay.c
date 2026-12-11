@@ -4,8 +4,11 @@
  * above, the dialog is drawn but hidden. Prints the Win32 order and, after 3 s, the colour at the dialog's centre
  * (GetPixel on the screen DC is Wine's view, so also look at the screen). Stays up for argv[2] seconds (default 15).
  * argv[1]: 0 = layered dimmer at alpha 128 (default), 1 = plain dimmer, 2 = no dimmer.
- * Build: x86_64-w64-mingw32-gcc -O2 -o dimoverlay.exe dimoverlay.c -luser32 -lgdi32 */
+ * argv[3]: 1 = the main window also gets two narrow OpenGL child windows (a "divider" and a "scrollbar", drawn white),
+ * which have X windows of their own, like the GPU-drawn parts of Acrobat's window (#63: black strips while dimmed).
+ * Build: x86_64-w64-mingw32-gcc -O2 -o dimoverlay.exe dimoverlay.c -luser32 -lgdi32 -lopengl32 */
 #include <windows.h>
+#include <GL/gl.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -19,6 +22,30 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
         return 0;
     }
     if (m == WM_DESTROY && !GetWindow(w, GW_OWNER)) PostQuitMessage(0);
+    return DefWindowProcA(w, m, wp, lp);
+}
+
+static LRESULT CALLBACK glproc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    if (m == WM_CREATE)
+    {
+        PIXELFORMATDESCRIPTOR pfd = {sizeof(pfd), 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER,
+                                     PFD_TYPE_RGBA, 32};
+        HDC dc = GetDC(w);
+        SetPixelFormat(dc, ChoosePixelFormat(dc, &pfd), &pfd);
+        SetWindowLongPtrA(w, GWLP_USERDATA, (LONG_PTR)wglCreateContext(dc));
+        ReleaseDC(w, dc);
+        SetTimer(w, 1, 50, NULL);
+        return 0;
+    }
+    if (m == WM_PAINT || m == WM_TIMER)
+    {
+        PAINTSTRUCT ps; HDC dc = m == WM_PAINT ? BeginPaint(w, &ps) : GetDC(w);
+        wglMakeCurrent(dc, (HGLRC)GetWindowLongPtrA(w, GWLP_USERDATA));
+        glClearColor(1, 1, 1, 1); glClear(GL_COLOR_BUFFER_BIT); SwapBuffers(dc);
+        if (m == WM_PAINT) EndPaint(w, &ps); else ReleaseDC(w, dc);
+        return 0;
+    }
     return DefWindowProcA(w, m, wp, lp);
 }
 
@@ -39,12 +66,20 @@ static const char *name(HWND w, HWND main, HWND dim, HWND dlg)
 
 int main(int argc, char **argv)
 {
-    int mode = argc > 1 ? atoi(argv[1]) : 0, secs = argc > 2 ? atoi(argv[2]) : 15;
+    int mode = argc > 1 ? atoi(argv[1]) : 0, secs = argc > 2 ? atoi(argv[2]) : 15, gl = argc > 3 && atoi(argv[3]);
     WNDCLASSA wc = {0}; HWND main, dim = 0, dlg, w; RECT cr; POINT tl = {0, 0}; HDC sdc; COLORREF c;
     wc.lpfnWndProc = proc; wc.lpszClassName = "dimoverlay"; wc.hCursor = LoadCursorA(0, (LPCSTR)IDC_ARROW);
     RegisterClassA(&wc);
     main = CreateWindowA("dimoverlay", "dimoverlay main", WS_OVERLAPPEDWINDOW, 100, 100, 900, 700, 0, 0, 0, 0);
     SetWindowLongPtrA(main, GWLP_USERDATA, RGB(40, 90, 200));
+    if (gl)
+    {
+        WNDCLASSA gc = {0};
+        gc.lpfnWndProc = glproc; gc.lpszClassName = "dimoverlay_gl"; gc.style = CS_OWNDC;
+        RegisterClassA(&gc);
+        CreateWindowA("dimoverlay_gl", "", WS_CHILD | WS_VISIBLE, 250, 0, 8, 660, main, 0, 0, 0);   /* divider */
+        CreateWindowA("dimoverlay_gl", "", WS_CHILD | WS_VISIBLE, 860, 0, 16, 660, main, 0, 0, 0);  /* scrollbar */
+    }
     ShowWindow(main, SW_SHOW); pump(800);
     GetClientRect(main, &cr); ClientToScreen(main, &tl);
     if (mode != 2)
