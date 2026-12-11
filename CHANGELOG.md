@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.3 - 2026-12-11
 
 - **Acrobat's smaller updates install too.** Besides full updates, Adobe's updater downloads small "incremental" updates made on top of the last full one (`AcrobatDCx64Upd…_incr.msp`). Those reported success and changed no file: Wine dropped the full update they build on, and then counted their files inside the full update's range, so every file change was skipped. Both are fixed (patch 0244, #116). Tested with 26.003.22110 updated to 26.003.22210 on an install without Acrobat's setup files, as Creative Cloud leaves it.
 - **Flatpak: `lindobe` commands no longer wait forever** when the sandbox that runs Wine has gone but a Wine process still holds its request pipe. Wine processes no longer keep that pipe open, and a request nobody reads gives up after 30 seconds and says to run `flatpak kill` (#63).
