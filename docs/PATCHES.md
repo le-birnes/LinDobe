@@ -202,6 +202,7 @@ to WineHQ; help with that is very welcome.
 | 0242 | msi | Acrobat updates install. A patch that supersedes earlier ones in its family (MsiPatchSequence) now replaces them instead of being applied on top of them, and when a delta does not match the file on disk (or the file is missing) it is applied to the original file from the installation source or Acrobat's setup-file cache. Before, Acrobat's update reported success and changed no file |
 | 0243 | winex11 | On a desktop with no compositor, the mostly transparent pixels of a see-through window are left out instead of drawn solid. Acrobat's dimmed window showed two black strips there (#63). Test: tests/misc/ulwalpha.c |
 | 0244 | msi | Acrobat's incremental updates (`_incr.msp`) install. They are made on top of the last full update, so that one is no longer left out as replaced, and their files are numbered after it instead of inside its range. Before, the update reported success and changed no file (#116) |
+| 0245 | win32u | Scroll bars draw themselves when a window is printed into a picture (WM_PRINT), also while hidden, as on Windows. Acrobat's darkened copy of its window behind "What's new" had black strips where its scroll bars are (#63). Test: tests/misc/sbprint.c |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
