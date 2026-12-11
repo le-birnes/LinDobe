@@ -434,6 +434,10 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   patches both number from 8000, so the _incr deltas landed in the full patch's (registered) media and were all
   skipped. 26.003.22110 (no setup files, source gone) + AcrobatDCx64Upd2600322210_incr.msp: before 0 deltas, after
   187 and Acrobat.exe 26.3.22210.0, Acrobat starts (#116). 26.002 + the full 22210 update unchanged.
+- 0245 (2026-12-11): win32u: the scroll bar control answers WM_PRINTCLIENT like WM_PAINT with that DC, and draws
+  for it while hidden (as WM_PRINT does on Windows). Acrobat's opaque dimming overlay is a darkened printed copy of
+  the window; it was black where the ScrollBar controls are (#63). tests/misc/sbprint.c: 4/4 not drawn before, 4/4
+  drawn after. Not verified in Acrobat (its dimmed dialog does not appear here).
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

@@ -1,0 +1,82 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] win32u: Scroll bar controls draw themselves for WM_PRINTCLIENT, hidden or not.
+
+Acrobat dims its window behind "What's new" with an opaque overlay that shows a darkened copy of the window. Under
+Wine the copy had black 17 px strips exactly where Acrobat's vertical ScrollBar controls are, the visible one in the
+home view and a hidden one in the left rail (#63, measured by the reporter with XGetImage of the overlay). The copy
+is printed into a bitmap that starts black, and Wine's scroll bar control did not answer WM_PRINTCLIENT (so WM_PRINT
+drew nothing), and drew nothing for a hidden window. Windows' scroll bar answers WM_PRINTCLIENT like WM_PAINT with
+the given DC, and WM_PRINT draws a hidden window too (AnimateWindow relies on that). Combo, list box, edit, static
+and button already handle WM_PRINTCLIENT in Wine.
+
+tests/misc/sbprint.c (WM_PRINT and WM_PRINTCLIENT sent to a visible and a hidden vertical scroll bar, drawing into a
+magenta bitmap): before, all four left magenta; after, all four draw the track and arrows. Not verified in Acrobat:
+its dimmed dialog does not appear on our installs. Wine's tests not run (this tree is configured with
+--disable-tests).
+---
+ dlls/user32/scroll.c |  1 +
+ dlls/win32u/scroll.c | 22 ++++++++++++++++++----
+ 2 files changed, 19 insertions(+), 4 deletions(-)
+
+--- a/dlls/user32/scroll.c
++++ b/dlls/user32/scroll.c
+@@ -255,6 +255,7 @@
+     case WM_ERASEBKGND:
+     case WM_GETDLGCODE:
+     case WM_PAINT:
++    case WM_PRINTCLIENT:
+     case SBM_SETRANGEREDRAW:
+     case SBM_SETRANGE:
+     case SBM_GETSCROLLINFO:
+--- a/dlls/win32u/scroll.c
++++ b/dlls/win32u/scroll.c
+@@ -283,9 +283,9 @@
+  *
+  * Redraw the whole scrollbar.
+  */
+-static void draw_scroll_bar( HWND hwnd, HDC hdc, int bar, enum SCROLL_HITTEST hit_test,
+-                      const struct SCROLL_TRACKING_INFO *tracking_info, BOOL draw_arrows,
+-                      BOOL draw_interior )
++static void draw_scroll_bar_ex( HWND hwnd, HDC hdc, int bar, enum SCROLL_HITTEST hit_test,
++                                const struct SCROLL_TRACKING_INFO *tracking_info, BOOL draw_arrows,
++                                BOOL draw_interior, BOOL print )
+ {
+     struct draw_scroll_bar_params params;
+     struct scroll_info *info;
+@@ -301,7 +301,8 @@
+     if ((bar == SB_VERT && !(style & WS_VSCROLL)) || (bar == SB_HORZ && !(style & WS_HSCROLL)))
+         return;
+ 
+-    if (!is_window_drawable( hwnd, FALSE ))
++    /* WM_PRINT draws a hidden window too (AnimateWindow, and Acrobat's copy of its window, #63) */
++    if (!print && !is_window_drawable( hwnd, FALSE ))
+         return;
+ 
+     if (!(info = get_scroll_info_ptr( hwnd, bar, TRUE ))) return;
+@@ -368,6 +369,13 @@
+     }
+ }
+ 
++static void draw_scroll_bar( HWND hwnd, HDC hdc, int bar, enum SCROLL_HITTEST hit_test,
++                             const struct SCROLL_TRACKING_INFO *tracking_info, BOOL draw_arrows,
++                             BOOL draw_interior )
++{
++    draw_scroll_bar_ex( hwnd, hdc, bar, hit_test, tracking_info, draw_arrows, draw_interior, FALSE );
++}
++
+ void draw_nc_scrollbar( HWND hwnd, HDC hdc, BOOL draw_horizontal, BOOL draw_vertical )
+ {
+     if (draw_horizontal)
+@@ -1352,6 +1360,12 @@
+     case WM_GETDLGCODE:
+         return DLGC_WANTARROWS; /* Windows returns this value */
+ 
++    case WM_PRINTCLIENT:
++        /* as on Windows, WM_PRINT draws the scroll bar, hidden or not: Acrobat's dimmed copy of its window had black
++         * strips where its scroll bars are (#63) */
++        draw_scroll_bar_ex( hwnd, (HDC)wparam, SB_CTL, g_tracking_info.hit_test, &g_tracking_info, TRUE, TRUE, TRUE );
++        return 0;
++
+     case WM_PAINT:
+         {
+             PAINTSTRUCT ps;
