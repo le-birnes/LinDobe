@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1 - 2026-12-10
 
 - **Acrobat updates install.** Adobe's Acrobat updates reported success but changed no file, so Acrobat stayed at the version it was installed with. Each Acrobat update replaces the earlier ones and is made against the original installation; Wine applied the earlier update first, and the new one no longer matched. Wine now leaves replaced updates out, and when a file on disk is not the one an update expects, it updates the original copy from Acrobat's setup files instead (patch 0242). Tested with the 26.003.22210 update on 26.002.22031.
 - **Acrobat: no more error at every close.** Each normal exit of Acrobat ended with "Assertion failed: !context->ref" in the log and exit code 3. Acrobat closes a certificate store at exit while it still holds certificates from it; Wine freed them anyway and then stopped at its own check. The store is now kept until the last certificate is released (patch 0241, #63).
