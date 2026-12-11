@@ -1,0 +1,102 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] winex11: With no compositor, cut out the mostly transparent pixels of a per-pixel-alpha window.
+
+A per-pixel-alpha layered window (UpdateLayeredWindow with AC_SRC_ALPHA) gets an X shape that cuts out only the
+pixels with alpha 0. With a compositing manager the rest is blended. Without one the X server ignores alpha and draws
+every remaining pixel as is, premultiplied: a black pixel at 10% opacity is drawn solid black. Acrobat dims its
+window for "What's new" and the WebView2 prompt with a nearly transparent window that has faint shading lines; a
+user without a compositor saw two solid black strips (at the sidebar divider and the right edge) and no dimming
+(#63). When no window manager owns _NET_WM_CM_Sn (checked at most once a second), pixels below half opacity are cut
+out of the shape too; with a compositor nothing changes.
+wine/tests/misc/ulwalpha.c (bands at alpha 0, 24, 128, 255 over a blue window) on Xvfb with no compositor: before,
+the alpha-24 band was black; after, the window shows through it (128 and 255 stay black: no blending without a
+compositor). On KDE (compositing) the same before and after. Not tested in Acrobat itself (its dimmed dialog does not
+appear on our installs).
+---
+ dlls/winex11.drv/bitblt.c |   67 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 67 insertions(+)
+
+diff --git a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
+--- a/dlls/winex11.drv/bitblt.c
++++ b/dlls/winex11.drv/bitblt.c
+@@ -1786,6 +1786,69 @@
+     }
+ }
+ 
++#ifdef HAVE_LIBXSHAPE
++/* Is a compositing manager running (it owns _NET_WM_CM_Sn)? Without one the X server ignores the alpha channel of a
++ * per-pixel-alpha window: every pixel the shape keeps is drawn as is, premultiplied, so a faint black shadow
++ * becomes solid black. Checked at most once a second. */
++static BOOL compositor_running(void)
++{
++    static Atom atom;
++    static BOOL running;
++    static DWORD checked;
++    DWORD now = NtGetTickCount();
++
++    if (!atom)
++    {
++        char name[32];
++        snprintf( name, sizeof(name), "_NET_WM_CM_S%d", DefaultScreen( gdi_display ) );
++        atom = XInternAtom( gdi_display, name, False );
++        checked = now - 2000;
++    }
++    if (now - checked >= 1000)
++    {
++        running = XGetSelectionOwner( gdi_display, atom ) != None;
++        checked = now;
++    }
++    return running;
++}
++
++/* With no compositor, cut out the mostly transparent pixels of a per-pixel-alpha window too, not only the fully
++ * transparent ones: they cannot be blended, and shown solid they cover what is beneath (#63: Acrobat's dimmer, a
++ * nearly transparent window with faint shading lines, drew two black strips over the window it dims). A pixel stays
++ * where Windows would draw it at least half opaque. */
++static void set_alpha_threshold_shape( struct x11drv_window_surface *surface, const BITMAPINFO *shape_info,
++                                       const void *shape_bits, const BITMAPINFO *color_info, const void *color_bits )
++{
++    UINT width = color_info->bmiHeader.biWidth, height = abs( color_info->bmiHeader.biHeight ), x, y;
++    UINT shape_stride = shape_info->bmiHeader.biSizeImage / abs( shape_info->bmiHeader.biHeight );
++    UINT color_stride = color_info->bmiHeader.biSizeImage / height;
++    struct gdi_image_bits bits;
++    XVisualInfo vis = default_visual;
++    Pixmap shape;
++    BYTE *mask;
++
++    if (!(mask = malloc( shape_info->bmiHeader.biSizeImage ))) return;
++    memcpy( mask, shape_bits, shape_info->bmiHeader.biSizeImage );
++    for (y = 0; y < height && y < (UINT)abs( shape_info->bmiHeader.biHeight ); y++)
++    {
++        const UINT *color = (const UINT *)((const BYTE *)color_bits + y * color_stride);
++        BYTE *row = mask + y * shape_stride;
++        for (x = 0; x < width && x / 8 < shape_stride; x++)
++            if ((color[x] >> 24) < 0x80) row[x / 8] &= ~(0x80 >> (x % 8));
++    }
++    bits.ptr = mask;
++    bits.is_copy = FALSE;
++    bits.free = NULL;
++    vis.depth = 1;
++    if ((shape = create_pixmap_from_image( 0, &vis, shape_info, &bits, DIB_RGB_COLORS )))
++    {
++        XShapeCombineMask( gdi_display, surface->window, ShapeBounding, 0, 0, shape, ShapeSet );
++        XFreePixmap( gdi_display, shape );
++    }
++    free( mask );
++}
++#endif
++
+ /***********************************************************************
+  *           x11drv_surface_flush
+  */
+@@ -1873,6 +1936,10 @@
+         if (shape) XFreePixmap( gdi_display, shape );
+ #endif /* HAVE_LIBXSHAPE */
+     }
++#ifdef HAVE_LIBXSHAPE
++    if (alpha_mask == 0xff000000 && shape_bits && color_info->bmiHeader.biBitCount == 32 && !compositor_running())
++        set_alpha_threshold_shape( surface, shape_info, shape_bits, color_info, color_bits );
++#endif
+ 
+     if (temporary || !put_shm_image( ximage, &surface->image->shminfo, surface->window, surface->gc, rect, dirty ))
+         XPutImage( gdi_display, surface->window, surface->gc, ximage, dirty->left,
