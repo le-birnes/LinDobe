@@ -448,6 +448,12 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0248 (2026-12-11): msi: MSI_ProcessMessageVerbatim passes hRecord 0 to a record UI handler when there is no
   record (INITIALIZE, TERMINATE), as Windows does (uirec.c on Windows 11). AdobeARM looped over -1 fields.
   With 0247+0248, AdobeARM /MODE:3 downloads and installs Acrobat 26.003.22210 over 26.002 by itself.
+- 0249 (2026-12-11): qmgr: GetErrorDescription, GetErrorContextDescription and GetProtocol implemented (were
+  E_NOTIMPL) with bitsmsg.mc, the 126 English messages of Windows 11's qmgr.dll (tests/misc/msgdump.c). Any HTTP
+  status outside 2xx fails the file with 0x80190000 + status (only nine codes did; 403/429/500 kept the error page
+  as the file). Windows makes 408 and 5xx transient and retries; Wine's BITS has no retry, so ERROR. WinHTTP request
+  errors (0x80072ee7) record context and file so GetError returns them. tests/misc/bitsget.c on Windows 11 and Wine:
+  same codes, contexts, texts and protocol for 404/403/429/500 and an unresolved host (wording of that one differs).
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

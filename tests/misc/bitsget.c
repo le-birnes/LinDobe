@@ -8,6 +8,17 @@
 #include <bits.h>
 #include <stdio.h>
 
+/* print a wide string as UTF-8 with \r \n shown, so trailing line breaks are visible */
+static void show( const char *what, HRESULT hr, const WCHAR *w )
+{
+    char buf[2048], *p; int n;
+    printf( "%s %#lx \"", what, hr );
+    n = w ? WideCharToMultiByte( CP_UTF8, 0, w, -1, buf, sizeof(buf), NULL, NULL ) : 0;
+    for (p = buf; n > 1 && *p; p++)
+        if (*p == '\r') fputs( "\\r", stdout ); else if (*p == '\n') fputs( "\\n", stdout ); else putchar( *p );
+    printf( "\"\n" );
+}
+
 static const char *state_name( BG_JOB_STATE s )
 {
     static const char *n[] = { "QUEUED", "CONNECTING", "TRANSFERRING", "SUSPENDED", "ERROR", "TRANSIENT_ERROR",
@@ -40,12 +51,22 @@ int wmain( int argc, WCHAR **argv )
             if (SUCCEEDED(IBackgroundCopyJob_GetError( job, &err )))
             {
                 IBackgroundCopyError_GetError( err, &ctx, &code );
-                hr = IBackgroundCopyError_GetErrorDescription( err, LANG_NEUTRAL, &desc );
-                printf( "error %#lx context %d; GetErrorDescription %#lx %ls\n", code, ctx, hr, desc ? desc : L"" );
-                hr = IBackgroundCopyError_GetErrorContextDescription( err, LANG_NEUTRAL, &ctxdesc );
-                printf( "GetErrorContextDescription %#lx %ls\n", hr, ctxdesc ? ctxdesc : L"" );
+                static const DWORD langs[] = { LANG_NEUTRAL, MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US) };
+                WCHAR *proto = NULL; int l;
+                printf( "error %#lx context %d\n", code, ctx );
+                for (l = 0; l < 2; l++)
+                {
+                    char what[64];
+                    desc = ctxdesc = NULL;
+                    hr = IBackgroundCopyError_GetErrorDescription( err, langs[l], &desc );
+                    sprintf( what, "GetErrorDescription(%#lx)", langs[l] ); show( what, hr, desc );
+                    hr = IBackgroundCopyError_GetErrorContextDescription( err, langs[l], &ctxdesc );
+                    sprintf( what, "GetErrorContextDescription(%#lx)", langs[l] ); show( what, hr, ctxdesc );
+                    CoTaskMemFree( desc ); CoTaskMemFree( ctxdesc );
+                }
+                hr = IBackgroundCopyError_GetProtocol( err, &proto ); show( "GetProtocol", hr, proto ); CoTaskMemFree( proto );
             }
-            if (st == BG_JOB_STATE_ERROR) { IBackgroundCopyJob_Cancel( job ); return 1; }
+            IBackgroundCopyJob_Cancel( job ); return 1;  /* ERROR, or the first TRANSIENT_ERROR */
         }
         Sleep( 100 );
     }
