@@ -428,6 +428,12 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0243 (2026-12-10): winex11: with no compositing manager (no _NET_WM_CM_Sn owner), a per-pixel-alpha surface's
   X shape also leaves out pixels below alpha 0x80; the X server cannot blend them and drew them solid (Acrobat's
   dimmer: two black strips, #63). tests/misc/ulwalpha.c on Xvfb: alpha-24 band black before, clear after; KDE same.
+- 0244 (2026-12-11): msi: a registered patch that the new patch's first transform starts from (PID_REVNUMBER target
+  = its upgraded version) is not superseded (0242 dropped it); patch_set_offsets renumbers only the File and Patch
+  rows the current transform added or moved, above the highest media range >= 10000. Acrobat's full and _incr
+  patches both number from 8000, so the _incr deltas landed in the full patch's (registered) media and were all
+  skipped. 26.003.22110 (no setup files, source gone) + AcrobatDCx64Upd2600322210_incr.msp: before 0 deltas, after
+  187 and Acrobat.exe 26.3.22210.0, Acrobat starts (#116). 26.002 + the full 22210 update unchanged.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.
