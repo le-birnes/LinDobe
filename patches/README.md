@@ -454,6 +454,12 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   as the file). Windows makes 408 and 5xx transient and retries; Wine's BITS has no retry, so ERROR. WinHTTP request
   errors (0x80072ee7) record context and file so GetError returns them. tests/misc/bitsget.c on Windows 11 and Wine:
   same codes, contexts, texts and protocol for 404/403/429/500 and an unresolved host (wording of that one differs).
+- 0250 (2026-12-11): winex11: the popup veil of 0189 comes off WINE_POPUP_VEIL_SETTLE ms (default 25; 0 = with the
+  frame, as 0189) after the first frame, lifted by a small thread on gdi_display. Under XWayland the opacity change
+  reached the screen one compositor frame before the menu's pixels: Photoshop's document-tab context menu still
+  showed as a black box for ~15 ms in 17 of 30 openings (#64; seen only on the real screen through the ScreenCast
+  stream, the X window's pixels were already drawn). After: 0 of 50, shown median 22 ms after map; menu bar sweep
+  0 of 55 black. tests/paint/popmenu.c (a plain TrackPopupMenuEx loop) did not flash without Photoshop's load.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

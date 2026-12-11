@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.7 - 2026-12-11
+
+- **No more black box when right-clicking a document tab in Photoshop.** The fix for black menus in 0.6.4 kept a new menu hidden until it was drawn, but on Wayland desktops the screen could still show it one frame too early, as a black box, before its picture arrived. This happened mostly with the tab menu (Close, Close All…) on a busy or slower machine. Menus now stay hidden one screen refresh longer (about 25 ms, not noticeable), and the black box is gone: 0 black in 50 openings, against 17 in 30 before (#64, patch 0250).
+
 ## 0.7.6 - 2026-12-11
 
 - **Clearer errors from Adobe's updater, and no error pages saved as downloads.** When a download fails, Windows' download service (BITS) explains why, for example "HTTP status 404: The requested URL does not exist on the server." Wine didn't, so Adobe's updater logged only an error code (#116). Wine now gives the same texts as Windows. Wine also counted some failed downloads as successful (for example "403 Forbidden" or "500 Internal Server Error") and kept the server's error page as the downloaded file; every HTTP error now fails the download, as on Windows (patch 0249).

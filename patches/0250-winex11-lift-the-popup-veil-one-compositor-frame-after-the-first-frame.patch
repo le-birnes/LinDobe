@@ -1,0 +1,226 @@
+From: le-birnes
+Subject: [PATCH] winex11: Lift the popup veil one compositor frame after the first frame.
+
+0189 made the window opaque in the same surface flush that sent its first frame. Under XWayland the
+compositor applies the opacity change at once but receives the window's new contents only at XWayland's
+next commit, so it could still show the black buffer for one frame. Photoshop's document-tab context menu
+(a plain Win32 menu) flashed as a solid black box for ~15 ms in 17 of 30 openings with 0189 on (public #64,
+"black behind the tab menus when moving fast"; screen measured through the ScreenCast stream, Iris Xe,
+2 cores). The X window's own pixels were already drawn, which is why window-pixel sampling missed it.
+
+Keep the veil for WINE_POPUP_VEIL_SETTLE ms (default 25, 0 = lift with the frame as before) after the first
+frame, and lift veils from a small thread on gdi_display instead of on the next X event of the window's
+thread, so the timing does not depend on the application pumping messages. WINE_POPUP_VEIL keeps its
+meaning (the longest a window stays veiled, default 150 ms, 0 turns the veil off).
+
+Measured: tab menu 0 of 50 openings black (was 17 of 30), every menu shown, median 22 ms after its map;
+menu bar sweep 0 of 55 black. Menus the pointer leaves within ~25 ms are no longer shown at all.
+---
+diff --color -ru a/dlls/winex11.drv/bitblt.c b/dlls/winex11.drv/bitblt.c
+--- a/dlls/winex11.drv/bitblt.c	2026-12-11 14:16:46.030759586 -0300
++++ b/dlls/winex11.drv/bitblt.c	2026-12-11 14:16:46.033759645 -0300
+@@ -1945,7 +1945,7 @@
+         XPutImage( gdi_display, surface->window, surface->gc, ximage, dirty->left,
+                    dirty->top, rect->left + dirty->left, rect->top + dirty->top,
+                    dirty->right - dirty->left, dirty->bottom - dirty->top );
+-    unveil_window( surface->window, FALSE );   /* its first frame is there: show it (window.c, popup veil) */
++    veil_frame_drawn( surface->window );   /* its first frame is there: show it soon (window.c, popup veil) */
+ 
+     XFlush( gdi_display );
+ 
+diff --color -ru a/dlls/winex11.drv/event.c b/dlls/winex11.drv/event.c
+--- a/dlls/winex11.drv/event.c	2026-12-11 14:16:46.031759606 -0300
++++ b/dlls/winex11.drv/event.c	2026-12-11 14:16:46.035759684 -0300
+@@ -382,7 +382,6 @@
+         free_event_data( &event );
+     }
+ 
+-    unveil_expired_windows();
+     XFlush( gdi_display );
+     if (count) TRACE( "processed %d events\n", count );
+     NtUserSendHardwareInput( NULL, SEND_HWMSG_RAWINPUT, &input, 0 ); /* flush win32u accumulated motion */
+diff --color -ru a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+--- a/dlls/winex11.drv/window.c	2026-12-11 14:16:46.030759586 -0300
++++ b/dlls/winex11.drv/window.c	2026-12-11 14:16:46.034759665 -0300
+@@ -776,13 +776,16 @@
+  * pixmap starts out black: moving along Photoshop's menu bar flashes each menu black for 10 to 60 ms before
+  * its first frame (public #64; longest on a slow iGPU under memory pressure). Windows never shows a window
+  * without content. So map such a window fully transparent (_NET_WM_WINDOW_OPACITY 0, which KWin and other
+- * compositors honour for override-redirect windows too) and make it opaque with its first frame, in the
+- * surface flush; after WINE_POPUP_VEIL ms (default 150, 0 turns this off) it is made opaque in any case.
++ * compositors honour for override-redirect windows too) and make it opaque shortly after its first frame (see
++ * veil_settle); after WINE_POPUP_VEIL ms (default 150, 0 turns this off) it is made opaque in any case.
+  */
+ #define MAX_VEILS 16
+ static pthread_mutex_t veil_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t veil_cond;
++static pthread_once_t veil_once = PTHREAD_ONCE_INIT;
+ static Window veil_win[MAX_VEILS];
+-static UINT veil_time[MAX_VEILS];
++static ULONGLONG veil_until[MAX_VEILS];   /* CLOCK_MONOTONIC ms at which the veil comes off */
++static BOOL veil_drawn[MAX_VEILS];
+ static LONG veil_count;
+ 
+ static int veil_delay(void)
+@@ -796,6 +799,77 @@
+     return delay;
+ }
+ 
++/* How long the veil stays on after the first frame was sent. XWayland hands the window's new contents to the
++ * compositor at its next frame, while the compositor applies an opacity change at once: lifted together with the
++ * first frame, the veil let KWin show the still black buffer for one frame (Photoshop's document-tab menu on the
++ * Iris Xe: a black box for ~15 ms in 17 of 30 openings; 0 of 30 with 25 ms). WINE_POPUP_VEIL_SETTLE, ms. */
++static int veil_settle(void)
++{
++    static int settle = -1;
++    if (settle < 0)
++    {
++        const char *s = getenv( "WINE_POPUP_VEIL_SETTLE" );
++        settle = s ? max( atoi( s ), 0 ) : 25;
++    }
++    return settle;
++}
++
++static ULONGLONG veil_now(void)
++{
++    struct timespec ts;
++    clock_gettime( CLOCK_MONOTONIC, &ts );
++    return (ULONGLONG)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++/* forget = the X window is going away: no request to it. Called with veil_mutex held. */
++static void unveil_slot( int i, BOOL forget )
++{
++    if (!forget) XDeleteProperty( gdi_display, veil_win[i], x11drv_atom(_NET_WM_WINDOW_OPACITY) );
++    veil_win[i] = 0;
++    veil_count--;
++}
++
++/* Lifts each veil when it is due, without waiting for X events on the window's thread. Only Xlib calls on
++ * gdi_display (thread safe after XInitThreads; BadWindow from a just-destroyed window is ignored there). */
++static void *veil_thread( void *arg )
++{
++    pthread_mutex_lock( &veil_mutex );
++    for (;;)
++    {
++        ULONGLONG now = veil_now(), next = 0;
++        BOOL sent = FALSE;
++        int i;
++
++        for (i = 0; i < MAX_VEILS; i++)
++        {
++            if (!veil_win[i]) continue;
++            if (veil_until[i] <= now) { unveil_slot( i, FALSE ); sent = TRUE; }
++            else if (!next || veil_until[i] < next) next = veil_until[i];
++        }
++        if (sent) XFlush( gdi_display );
++        if (!next) pthread_cond_wait( &veil_cond, &veil_mutex );
++        else
++        {
++            struct timespec ts = { next / 1000, (next % 1000) * 1000000 };
++            pthread_cond_timedwait( &veil_cond, &veil_mutex, &ts );
++        }
++    }
++    return NULL;
++}
++
++static void veil_init(void)
++{
++    pthread_condattr_t attr;
++    pthread_t thread;
++
++    pthread_condattr_init( &attr );
++    pthread_condattr_setclock( &attr, CLOCK_MONOTONIC );
++    pthread_cond_init( &veil_cond, &attr );
++    pthread_condattr_destroy( &attr );
++    if (pthread_create( &thread, NULL, veil_thread, NULL )) ERR( "no veil thread, veils wait for their expiry\n" );
++    else pthread_detach( thread );
++}
++
+ static void veil_window( struct x11drv_win_data *data )
+ {
+     unsigned long opacity = 0;
+@@ -803,6 +877,7 @@
+ 
+     if (!veil_delay() || data->managed || data->embedded || data->layered || data->use_alpha ||
+         data->client_window || !data->whole_window) return;
++    pthread_once( &veil_once, veil_init );
+     pthread_mutex_lock( &veil_mutex );
+     for (i = 0; i < MAX_VEILS; i++)
+     {
+@@ -813,46 +888,43 @@
+     {
+         if (veil_win[free] != data->whole_window) veil_count++;
+         veil_win[free] = data->whole_window;
+-        veil_time[free] = NtGetTickCount();
++        veil_until[free] = veil_now() + veil_delay();
++        veil_drawn[free] = FALSE;
+         XChangeProperty( data->display, data->whole_window, x11drv_atom(_NET_WM_WINDOW_OPACITY),
+                          XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&opacity, 1 );
+         TRACE( "veiled %p/%lx\n", data->hwnd, data->whole_window );
++        pthread_cond_signal( &veil_cond );
+     }
+     pthread_mutex_unlock( &veil_mutex );
+ }
+ 
+-/* forget = the X window is going away: no request to it */
+-static void unveil_slot( int i, BOOL forget )
+-{
+-    if (!forget) XDeleteProperty( gdi_display, veil_win[i], x11drv_atom(_NET_WM_WINDOW_OPACITY) );
+-    veil_win[i] = 0;
+-    veil_count--;
+-}
+-
+-void unveil_window( Window win, BOOL forget )
++/* the window's first frame was sent (surface flush): lift the veil veil_settle() ms later */
++void veil_frame_drawn( Window win )
+ {
++    ULONGLONG due;
+     int i;
+ 
+     if (!ReadNoFence( &veil_count )) return;
++    due = veil_now() + veil_settle();
+     pthread_mutex_lock( &veil_mutex );
+-    for (i = 0; i < MAX_VEILS; i++) if (veil_win[i] == win) unveil_slot( i, forget );
++    for (i = 0; i < MAX_VEILS; i++)
++    {
++        if (veil_win[i] != win || veil_drawn[i]) continue;
++        veil_drawn[i] = TRUE;
++        if (due < veil_until[i]) veil_until[i] = due;
++        pthread_cond_signal( &veil_cond );
++    }
+     pthread_mutex_unlock( &veil_mutex );
+ }
+ 
+-void unveil_expired_windows(void)
++/* unmapped or destroyed: no veil left behind */
++void unveil_window( Window win, BOOL forget )
+ {
+-    UINT now;
+     int i;
+ 
+     if (!ReadNoFence( &veil_count )) return;
+-    now = NtGetTickCount();
+     pthread_mutex_lock( &veil_mutex );
+-    for (i = 0; i < MAX_VEILS; i++)
+-        if (veil_win[i] && now - veil_time[i] >= veil_delay())
+-        {
+-            TRACE( "veil of %lx expired\n", veil_win[i] );
+-            unveil_slot( i, FALSE );
+-        }
++    for (i = 0; i < MAX_VEILS; i++) if (veil_win[i] == win) unveil_slot( i, forget );
+     pthread_mutex_unlock( &veil_mutex );
+ }
+ 
+diff --color -ru a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
+--- a/dlls/winex11.drv/x11drv.h	2026-12-11 14:16:46.032759625 -0300
++++ b/dlls/winex11.drv/x11drv.h	2026-12-11 14:16:46.035759684 -0300
+@@ -678,7 +678,7 @@
+ 
+ /* x11drv private window data */
+ extern void unveil_window( Window win, BOOL forget );
+-extern void unveil_expired_windows(void);
++extern void veil_frame_drawn( Window win );
+ 
+ struct x11drv_win_data
+ {
