@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Acrobat updates itself again.** Adobe's updater couldn't download updates ("BITS" error 140300, patch 0247), and once it had an update it ran for over 20 minutes and gave up without installing it (patch 0248). Now it downloads and installs Acrobat updates on its own, like on Windows: 26.002 to 26.003 in about 3 minutes here (#116, #63).
+
 ## 0.7.4 - 2026-12-11
 
 - **Faster locking: After Effects' Face Tracking about 20% faster.** Face Tracking (Detailed Features) spent about half of its time in Wine's locks. Taking and releasing a lock that nobody else is waiting for now costs about a third of what it did, close to Windows (patch 0246, #101). Any app that locks very often gains too. Measured: a 10-second 1280x720 clip took 158 s and now 131 s (first run after starting After Effects).

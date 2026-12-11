@@ -443,6 +443,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   (every release used to call RtlWakeAddressAll/Single, taking the wait-queue spin lock). srwbench: 33.8 -> 12.5 ns
   exclusive, 24.5 -> 16.0 shared (Windows 10.0 / 10.6). srwstress 16-48 threads 64/32-bit PASS; kernel32 sync tests
   unchanged (2 pre-existing failures). AE 2027 Face Tracking (Detailed), first run: 158 -> 131 s average (#101).
+- 0247 (2026-12-11): qmgr: EnumJobs and GetJob skip cancelled and acknowledged jobs; Complete and Cancel wake the
+  transfer thread. AdobeARM looked its completed manifest job up by name, added a file and got BG_E_INVALID_STATE.
+- 0248 (2026-12-11): msi: MSI_ProcessMessageVerbatim passes hRecord 0 to a record UI handler when there is no
+  record (INITIALIZE, TERMINATE), as Windows does (uirec.c on Windows 11). AdobeARM looped over -1 fields.
+  With 0247+0248, AdobeARM /MODE:3 downloads and installs Acrobat 26.003.22210 over 26.002 by itself.
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

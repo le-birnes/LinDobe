@@ -1,0 +1,99 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] qmgr: Cancelled and completed BITS jobs are no longer returned by EnumJobs and GetJob.
+
+Adobe's updater (AdobeARM) downloads its manifest with a BITS job, calls Complete, and for the next download looks
+its job up by display name with EnumJobs. Wine kept acknowledged jobs in the list until the transfer thread woke up,
+and Complete did not wake it, so ARM found the finished job, added a file to it and Resume returned
+BG_E_INVALID_STATE (0x80200002): "BITS Resume failed with error. Cancelling Job", error condition 140300, no update
+download (#116, #63). On Windows a completed or cancelled job is gone from the queue.
+
+EnumJobs and GetJob skip cancelled and acknowledged jobs, and Complete and Cancel wake the transfer thread so it
+frees them. With this, ARM (/PRODUCT:Acrobat /MODE:3) downloads the manifests and AcrobatDCx64Upd2600322210.msp
+through BITS and starts installing it. tests/misc/bitsget.c: one BITS download the way ARM does it.
+---
+ dlls/qmgr/enum_jobs.c | 5 ++++-
+ dlls/qmgr/job.c       | 7 ++-----
+ dlls/qmgr/qmgr.c      | 2 +-
+ dlls/qmgr/qmgr.h      | 7 +++++++
+ 4 files changed, 14 insertions(+), 7 deletions(-)
+
+diff --color -ru a/dlls/qmgr/enum_jobs.c b/dlls/qmgr/enum_jobs.c
+--- a/dlls/qmgr/enum_jobs.c
++++ b/dlls/qmgr/enum_jobs.c
+@@ -192,7 +192,9 @@
+     This->indexJobs = 0;
+ 
+     EnterCriticalSection(&qmgr->cs);
+-    This->numJobs = list_count(&qmgr->jobs);
++    This->numJobs = 0;
++    LIST_FOR_EACH_ENTRY(job, &qmgr->jobs, BackgroundCopyJobImpl, entryFromQmgr)
++        if (!is_job_done(job)) This->numJobs++;
+ 
+     if (0 < This->numJobs)
+     {
+@@ -210,6 +212,7 @@
+     i = 0;
+     LIST_FOR_EACH_ENTRY(job, &qmgr->jobs, BackgroundCopyJobImpl, entryFromQmgr)
+     {
++        if (is_job_done(job)) continue;
+         IBackgroundCopyJob4_AddRef(&job->IBackgroundCopyJob4_iface);
+         This->jobs[i++] = &job->IBackgroundCopyJob4_iface;
+     }
+diff --color -ru a/dlls/qmgr/job.c b/dlls/qmgr/job.c
+--- a/dlls/qmgr/job.c
++++ b/dlls/qmgr/job.c
+@@ -202,11 +202,6 @@
+     return S_OK;
+ }
+ 
+-static inline BOOL is_job_done(const BackgroundCopyJobImpl *job)
+-{
+-    return job->state == BG_JOB_STATE_CANCELLED || job->state == BG_JOB_STATE_ACKNOWLEDGED;
+-}
+-
+ static inline BackgroundCopyJobImpl *impl_from_IBackgroundCopyJob4(IBackgroundCopyJob4 *iface)
+ {
+     return CONTAINING_RECORD(iface, BackgroundCopyJobImpl, IBackgroundCopyJob4_iface);
+@@ -418,6 +413,7 @@
+     }
+ 
+     LeaveCriticalSection(&job->cs);
++    SetEvent(globalMgr.jobEvent); /* let the transfer thread free it */
+     return hr;
+ }
+ 
+@@ -459,6 +455,7 @@
+ 
+     job->state = BG_JOB_STATE_ACKNOWLEDGED;
+     LeaveCriticalSection(&job->cs);
++    SetEvent(globalMgr.jobEvent); /* let the transfer thread free it */
+ 
+     return hr;
+ }
+diff --color -ru a/dlls/qmgr/qmgr.c b/dlls/qmgr/qmgr.c
+--- a/dlls/qmgr/qmgr.c
++++ b/dlls/qmgr/qmgr.c
+@@ -91,7 +91,7 @@
+ 
+     LIST_FOR_EACH_ENTRY(cur, &qmgr->jobs, BackgroundCopyJobImpl, entryFromQmgr)
+     {
+-        if (IsEqualGUID(&cur->jobId, jobID))
++        if (IsEqualGUID(&cur->jobId, jobID) && !is_job_done(cur))
+         {
+             *job = (IBackgroundCopyJob *)&cur->IBackgroundCopyJob4_iface;
+             IBackgroundCopyJob_AddRef(*job);
+diff --color -ru a/dlls/qmgr/qmgr.h b/dlls/qmgr/qmgr.h
+--- a/dlls/qmgr/qmgr.h
++++ b/dlls/qmgr/qmgr.h
+@@ -135,4 +135,11 @@
+     return S_OK;
+ }
+ 
++/* A cancelled or acknowledged (completed) job is gone on Windows: EnumJobs and GetJob no longer return it, even
++ * before the transfer thread frees it. AdobeARM looks its job up by name after Complete and adds files to it. */
++static inline BOOL is_job_done(const BackgroundCopyJobImpl *job)
++{
++    return job->state == BG_JOB_STATE_CANCELLED || job->state == BG_JOB_STATE_ACKNOWLEDGED;
++}
++
+ #endif /* __QMGR_H__ */
