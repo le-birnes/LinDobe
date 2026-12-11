@@ -9,6 +9,13 @@
 #                         desktop on HiDPI screens; 96 when it cannot be read.
 set -euo pipefail
 source "$(cd "$(dirname "$0")/.." && pwd)/bin/env.sh"
+# One setup at a time: two at once (a double start in the hub) download into the same files and break each other.
+# flock -o keeps the lock out of the programs setup starts, so a wineserver left running does not hold it.
+if [ -z "${LINDOBE_SETUP_LOCKED:-}" ] && command -v flock >/dev/null; then
+  mkdir -p "$LINDOBE_HOME"; export LINDOBE_SETUP_LOCKED=1
+  flock -n "$LINDOBE_HOME/.setup.lock" true || echo "Another LinDobe setup is running; waiting for it to finish"
+  exec flock -o "$LINDOBE_HOME/.setup.lock" "$0" "$@"
+fi
 WINFONTS=""
 DPI=""
 while [ $# -gt 0 ]; do
@@ -34,7 +41,7 @@ WINECACHE="${XDG_CACHE_HOME:-$HOME/.cache}/wine"
 mkdir -p "$SHARE/gecko" "$SHARE/mono" "$WINECACHE"
 get() {  # get <file> <url> <sha256>: a download cut short is fetched again instead of kept
   [ -f "$1" ] && echo "$3  $1" | sha256sum -c --quiet 2>/dev/null && return
-  curl -fsSL --retry 3 -o "$1.part" "$2" && echo "$3  $1.part" | sha256sum -c --quiet && mv "$1.part" "$1"
+  curl -fsSL --retry 3 -o "$1.part.$$" "$2" && echo "$3  $1.part.$$" | sha256sum -c --quiet && mv "$1.part.$$" "$1"
 }
 get "$SHARE/gecko/wine-gecko-2.47.4-x86.msi" https://dl.winehq.org/wine/wine-gecko/2.47.4/wine-gecko-2.47.4-x86.msi \
     26cecc47706b091908f7f814bddb074c61beb8063318e9efc5a7f789857793d6

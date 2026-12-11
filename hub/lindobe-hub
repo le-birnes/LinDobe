@@ -151,6 +151,10 @@ class Hub(Adw.ApplicationWindow):
             GLib.timeout_add_seconds(4, lambda: self.prepare() and False)
 
     def prepare(self, update=False):
+        # Once only: on first start setup begins by itself after 4 s, and a click on Set up in that time
+        # used to start a second setup beside it (#130).
+        if getattr(self, 'preparing', False): return
+        self.preparing = True
         bar = Gtk.ProgressBar(show_text=True, text='Starting')
         log = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR, height_request=200)
         exp = Gtk.Expander(label='Details', child=Gtk.ScrolledWindow(child=log, min_content_height=200))
@@ -180,6 +184,7 @@ class Hub(Adw.ApplicationWindow):
 
         def done(rc):
             GLib.source_remove(tick); logf.close()
+            self.preparing = False
             if rc == 0:
                 os.makedirs(HOME, exist_ok=True)
                 with open(STAMP, 'w') as fh: fh.write(VERSION + '\n')
