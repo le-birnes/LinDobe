@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Clearer errors from Adobe's updater, and no error pages saved as downloads.** When a download fails, Windows' download service (BITS) explains why, for example "HTTP status 404: The requested URL does not exist on the server." Wine didn't, so Adobe's updater logged only an error code (#116). Wine now gives the same texts as Windows. Wine also counted some failed downloads as successful (for example "403 Forbidden" or "500 Internal Server Error") and kept the server's error page as the downloaded file; every HTTP error now fails the download, as on Windows (patch 0249).
+- **Setup no longer stops with "mv: cannot stat '...tar.gz.part'".** On first start setup begins by itself after 4 seconds; clicking Set up in that time started a second setup beside it, and the two downloads of the graphics layers broke each other. The hub now starts setup once, and setup and its downloads run one at a time: a second one waits for the first (#130).
+- **A data folder that doesn't exist yet no longer stops LinDobe from opening.** With `LINDOBE_HOME` set to a new folder more than one level deep, the free-space check failed and the window didn't open; it now measures the nearest existing folder above it (#129).
+
 ## 0.7.5 - 2026-12-11
 
 - **Acrobat updates itself again.** Adobe's updater couldn't download updates ("BITS" error 140300, patch 0247), and once it had an update it ran for over 20 minutes and gave up without installing it (patch 0248). Now it downloads and installs Acrobat updates on its own, like on Windows: 26.002 to 26.003 in about 3 minutes here (#116, #63).

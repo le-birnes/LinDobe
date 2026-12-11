@@ -1,0 +1,1291 @@
+qmgr: Error descriptions, context descriptions and protocol as on Windows; every HTTP status fails the file.
+
+IBackgroundCopyError::GetErrorDescription, GetErrorContextDescription and GetProtocol were stubs returning
+E_NOTIMPL. Adobe's updater (AdobeARM) logs the description after a failed download, so its log showed
+"BITS_Error::GetErrorDescription() error: -2147467263" instead of the reason (public #116).
+
+- bitsmsg.mc: the English message table of Windows 11's qmgr.dll (126 messages: "HTTP status <n>: ..." and the
+  BG_E_* texts, dumped with tests/misc/msgdump.c on the Windows desktop). GetErrorDescription formats the
+  error code from it, then from the system table, then (WinINet/WinHTTP codes) from wininet; another language falls
+  back to English. GetErrorContextDescription formats the BG_E_ERROR_CONTEXT_* text for the context. GetProtocol
+  returns the failed file's URL scheme in lower case ("https"); BG_E_PROTOCOL_NOT_AVAILABLE without a file.
+- HTTP status: only 400/401/404/407/414/501/503/504/505 were errors; any other status (403, 410, 429, 500, 502, ...)
+  counted as success and the server's error page was kept as the downloaded file. Now 2xx succeeds and every other
+  status fails the file with BG_E_HTTP_ERROR_<status> (0x80190000 + status), as on Windows. Windows makes 408 and
+  5xx transient errors and retries them after a delay; Wine's BITS has no retry, so they set ERROR (the application
+  can Resume).
+- A WinHTTP request error (e.g. 0x80072ee7, host not resolved) now records context REMOTE_FILE and the file, so
+  GetError returns it (before: BG_E_ERROR_INFORMATION_UNAVAILABLE). Windows: TRANSIENT_ERROR, same code and context.
+- include/bitsmsg.h: BG_E_INVALID_SERVER_RESPONSE (0x8020001B).
+
+Test: tests/misc/bitsget.c (prints state, error, both descriptions in neutral and English, protocol).
+Windows 11 desktop vs Wine with this patch, identical code, context, English texts and protocol for: the Adobe URL
+that 404s, httpbin 403, 429 (both: 0x8007013d, no text), 500 (Windows TRANSIENT_ERROR, Wine ERROR); host not
+resolved: same code/context, text "The server name or address could not be resolved" on Windows vs wininet's
+"The server name could not be resolved." here. A 4 KB download still succeeds. Wine's qmgr tests (built standalone):
+enum_files 25, enum_jobs 50, file 8, job 130, qmgr 14, 0 failures.
+
+--- a/include/bitsmsg.h	2026-12-11 13:10:48.408226617 -0300
++++ b/include/bitsmsg.h	2026-12-11 13:10:48.413226664 -0300
+@@ -52,6 +52,7 @@
+ #define BG_E_NEW_OWNER_NO_FILE_ACCESS           0x80200016
+ #define BG_E_PROXY_LIST_TOO_LARGE               0x80200018
+ #define BG_E_PROXY_BYPASS_LIST_TOO_LARGE        0x80200019
++#define BG_E_INVALID_SERVER_RESPONSE            0x8020001B
+ #define BG_E_TOO_MANY_FILES                     0x8020001C
+ #define BG_E_LOCAL_FILE_CHANGED                 0x8020001D
+ #define BG_E_TOO_LARGE                          0x80200020
+--- a/dlls/qmgr/Makefile.in	2026-12-11 13:10:48.407226608 -0300
++++ b/dlls/qmgr/Makefile.in	2026-12-11 13:10:48.411226645 -0300
+@@ -4,6 +4,7 @@
+ EXTRADLLFLAGS = -Wb,--prefer-native
+ 
+ SOURCES = \
++	bitsmsg.mc \
+ 	enum_files.c \
+ 	enum_jobs.c \
+ 	factory.c \
+--- a/dlls/qmgr/bitsmsg.mc	1969-12-31 21:00:00.000000000 -0300
++++ b/dlls/qmgr/bitsmsg.mc	1969-12-31 21:00:00.000000000 -0300
+@@ -0,0 +1,1032 @@
++;
++; Background Intelligent Transfer Service messages, as Windows' qmgr.dll returns them through
++; IBackgroundCopyError::GetErrorDescription and GetErrorContextDescription (English).
++;
++; This library is free software; you can redistribute it and/or
++; modify it under the terms of the GNU Lesser General Public
++; License as published by the Free Software Foundation; either
++; version 2.1 of the License, or (at your option) any later version.
++;
++; This library is distributed in the hope that it will be useful,
++; but WITHOUT ANY WARRANTY; without even the implied warranty of
++; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++; Lesser General Public License for more details.
++;
++; You should have received a copy of the GNU Lesser General Public
++; License along with this library; if not, write to the Free Software
++; Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++;
++
++LanguageNames=(ENU=0x409:bitsmsg)
++
++SeverityNames=(CoError=0x2:STATUS_SEVERITY_COERROR)
++FacilityNames=(Http=0x19:FACILITY_HTTP
++               BackgroundCopy=0x20:FACILITY_BACKGROUNDCOPY)
++
++MessageId=0x64
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_100
++Language=ENU
++HTTP status 100: The request can be continued.
++.
++
++MessageId=0x65
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_101
++Language=ENU
++HTTP status 101: The server switched protocols in an upgrade header.
++.
++
++MessageId=0xc8
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_200
++Language=ENU
++HTTP status 200: The server's response was not valid. The server was not following the defined protocol. Resume the job, and then Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0xc9
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_201
++Language=ENU
++HTTP status 201: The request was fulfilled and resulted in the creation of a new resource.
++.
++
++MessageId=0xca
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_202
++Language=ENU
++HTTP status 202: The request was accepted for processing, but the processing has not been completed yet.
++.
++
++MessageId=0xcb
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_203
++Language=ENU
++HTTP status 203: The returned metadata in the entity-header is not the definitive set available from the server of origin.
++.
++
++MessageId=0xcc
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_204
++Language=ENU
++HTTP status 204: The server has fulfilled the request, but there is no new information to send back.
++.
++
++MessageId=0xcd
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_205
++Language=ENU
++HTTP status 205: The server's response was not valid. The server was not following the defined protocol. Resume the job, and then Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0xce
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_206
++Language=ENU
++HTTP status 206: The server fulfilled the partial GET request for the resource.
++.
++
++MessageId=0x12c
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_300
++Language=ENU
++HTTP status 300: The server could not return the requested data.
++.
++
++MessageId=0x12d
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_301
++Language=ENU
++HTTP status 301: The requested resource was assigned to a new permanent Uniform Resource Identifier (URI), and any future references to this resource should use one of the returned URIs.
++.
++
++MessageId=0x12e
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_302
++Language=ENU
++HTTP status 302: The requested resource was assigned a different Uniform Resource Identifier (URI). This change is temporary.
++.
++
++MessageId=0x12f
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_303
++Language=ENU
++HTTP status 303: The response to the request is under a different Uniform Resource Identifier (URI) and must be retrieved using a GET method on that resource.
++.
++
++MessageId=0x130
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_304
++Language=ENU
++HTTP status 304: The server's response was not valid. The server was not following the defined protocol. Resume the job, and then Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0x131
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_305
++Language=ENU
++HTTP status 305: The requested resource must be accessed through the proxy given by the location field.
++.
++
++MessageId=0x133
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_307
++Language=ENU
++HTTP status 307: The URL has been temporarily relocated. Try again later.
++.
++
++MessageId=0x190
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_400
++Language=ENU
++HTTP status 400: The server cannot process the request because the syntax is not valid.
++.
++
++MessageId=0x191
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_401
++Language=ENU
++HTTP status 401: The requested resource requires user authentication.
++.
++
++MessageId=0x192
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_402
++Language=ENU
++HTTP status 402: The server's response was not valid. The server was not following the defined protocol. Resume the job, and then Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0x193
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_403
++Language=ENU
++HTTP status 403: The client does not have sufficient access rights to the requested server object.
++.
++
++MessageId=0x194
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_404
++Language=ENU
++HTTP status 404: The requested URL does not exist on the server.
++.
++
++MessageId=0x195
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_405
++Language=ENU
++HTTP status 405: The method used is not allowed.
++.
++
++MessageId=0x196
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_406
++Language=ENU
++HTTP status 406: No responses acceptable to the client were found.
++.
++
++MessageId=0x197
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_407
++Language=ENU
++HTTP status 407: Proxy authentication is required.
++.
++
++MessageId=0x198
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_408
++Language=ENU
++HTTP status 408: The server timed out waiting for the request.
++.
++
++MessageId=0x199
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_409
++Language=ENU
++HTTP status 409: The request could not be completed because of a conflict with the current state of the resource. The user should resubmit the request with more information.
++.
++
++MessageId=0x19a
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_410
++Language=ENU
++HTTP status 410: The requested resource is not currently available at the server, and no forwarding address is known.
++.
++
++MessageId=0x19b
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_411
++Language=ENU
++HTTP status 411: The server cannot accept the request without a defined content length.
++.
++
++MessageId=0x19c
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_412
++Language=ENU
++HTTP status 412: The precondition given in one or more of the request header fields evaluated to false when it was tested on the server.
++.
++
++MessageId=0x19d
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_413
++Language=ENU
++HTTP status 413: The server cannot process the request because the request entity is too large.
++.
++
++MessageId=0x19e
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_414
++Language=ENU
++HTTP status 414: The server cannot process the request because the request Uniform Resource Identifier (URI) is longer than the server can interpret.
++.
++
++MessageId=0x19f
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_415
++Language=ENU
++HTTP status 415: The server's response was not valid. The server was not following the defined protocol. Resume the job, and then Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0x1a0
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_416
++Language=ENU
++HTTP status 416: The server could not satisfy the range request.
++.
++
++MessageId=0x1a1
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_417
++Language=ENU
++HTTP status 417: The server could not meet the expectation given in an Expect request-header field.
++.
++
++MessageId=0x1c1
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_449
++Language=ENU
++HTTP status 449: The server's response was not valid. The server was not following the defined protocol. Resume the job, and then Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0x1f4
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_500
++Language=ENU
++HTTP status 500: An unexpected condition prevented the server from fulfilling the request.
++.
++
++MessageId=0x1f5
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_501
++Language=ENU
++HTTP status 501: The server does not support the functionality required to fulfill the request.
++.
++
++MessageId=0x1f6
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_502
++Language=ENU
++HTTP status 502: The server, while acting as a gateway or proxy to fulfill the request, received an invalid response from the upstream server it accessed.
++.
++
++MessageId=0x1f7
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_503
++Language=ENU
++HTTP status 503: The service is temporarily overloaded.
++.
++
++MessageId=0x1f8
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_504
++Language=ENU
++HTTP status 504: The request was timed out waiting for a gateway.
++.
++
++MessageId=0x1f9
++Severity=CoError
++Facility=Http
++SymbolicName=BG_E_HTTP_ERROR_505
++Language=ENU
++HTTP status 505: The server does not support the HTTP protocol version that was used in the request ErrorCode.
++.
++
++MessageId=0x1
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_NOT_FOUND
++Language=ENU
++The requested job was not found.
++.
++
++MessageId=0x2
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INVALID_STATE
++Language=ENU
++The requested action is not allowed in the current job state. The job is read-only. The job may have been canceled or completed transferring.
++.
++
++MessageId=0x3
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_EMPTY
++Language=ENU
++There are no files attached to this job. Attach files to the job, and then try again.
++.
++
++MessageId=0x4
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_FILE_NOT_AVAILABLE
++Language=ENU
++No file is available because no URL generated an error code.
++.
++
++MessageId=0x5
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_PROTOCOL_NOT_AVAILABLE
++Language=ENU
++No protocol is available because no URL generated an error code.
++.
++
++MessageId=0x7
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_CONTEXT_UNKNOWN
++Language=ENU
++The error occurred in an unknown location.
++.
++
++MessageId=0x8
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_CONTEXT_GENERAL_QUEUE_MANAGER
++Language=ENU
++The error occurred in the Background Intelligent Transfer Service (BITS) queue manager.
++.
++
++MessageId=0x9
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_CONTEXT_LOCAL_FILE
++Language=ENU
++The error occurred while the local file was being processed. Verify that the file is not in use, and retry.
++.
++
++MessageId=0xa
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_CONTEXT_REMOTE_FILE
++Language=ENU
++The error occurred while the remote file was being processed.
++.
++
++MessageId=0xb
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_CONTEXT_GENERAL_TRANSPORT
++Language=ENU
++The error occurred in the transport layer. The client could not connect to the server.
++.
++
++MessageId=0xc
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_CONTEXT_QUEUE_MANAGER_NOTIFICATION
++Language=ENU
++The error occurred while the notification callback was being processed. Background Intelligent Transfer Service (BITS) will try again later.
++.
++
++MessageId=0xd
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_DESTINATION_LOCKED
++Language=ENU
++The destination file system volume is not available. Verify that another program, such as CheckDisk, is not running, which would lock the volume. When the volume is available, Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0xe
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_VOLUME_CHANGED
++Language=ENU
++The destination volume has changed. If the disk is removable, it might have been replaced with a different disk. Reinsert the original disk and resume the job.
++.
++
++MessageId=0xf
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_INFORMATION_UNAVAILABLE
++Language=ENU
++No error information is available.
++.
++
++MessageId=0x10
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_NETWORK_DISCONNECTED
++Language=ENU
++There are currently no active network connections. Background Intelligent Transfer Service (BITS) will try again when an adapter is connected.
++.
++
++MessageId=0x11
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MISSING_FILE_SIZE
++Language=ENU
++The server did not return the file size. The URL might point to dynamic content. The Content-Length header is not available in the server's HTTP reply.
++.
++
++MessageId=0x12
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INSUFFICIENT_HTTP_SUPPORT
++Language=ENU
++The server does not support HTTP 1.1.
++.
++
++MessageId=0x13
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INSUFFICIENT_RANGE_SUPPORT
++Language=ENU
++The server does not support the necessary HTTP protocol. Background Intelligent Transfer Service (BITS) requires that the server support the Range protocol header.
++.
++
++MessageId=0x14
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_REMOTE_NOT_SUPPORTED
++Language=ENU
++Background Intelligent Transfer Service (BITS) can only be used remotely from within the context of a Remote PowerShell session.
++.
++
++MessageId=0x15
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_NEW_OWNER_DIFF_MAPPING
++Language=ENU
++The drive mapping for the job is different for the current owner than for the previous owner. Use a UNC path instead.
++.
++
++MessageId=0x16
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_NEW_OWNER_NO_FILE_ACCESS
++Language=ENU
++The new owner has insufficient access to the local files for the job. The new owner might not have permissions to access the job files. Verify that the new owner has sufficient permissions, and then try again.
++.
++
++MessageId=0x18
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_PROXY_LIST_TOO_LARGE
++Language=ENU
++The HTTP proxy list cannot be longer than 32,000 characters. Try again with a shorter proxy list.
++.
++
++MessageId=0x19
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_PROXY_BYPASS_LIST_TOO_LARGE
++Language=ENU
++The HTTP proxy bypass list cannot be longer than 32,000 characters. Try again with a shorter bypass proxy list.
++.
++
++MessageId=0x1b
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INVALID_SERVER_RESPONSE
++Language=ENU
++The server's response was not valid. The server was not following the defined protocol. Resume the job, and then Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0x1c
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_TOO_MANY_FILES
++Language=ENU
++No more files can be added to this job.
++.
++
++MessageId=0x1d
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_LOCAL_FILE_CHANGED
++Language=ENU
++The local file was changed during the transfer. Recreate the job, and then try to transfer it again.
++.
++
++MessageId=0x1e
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_CONTEXT_REMOTE_APPLICATION
++Language=ENU
++The program on the remote server reported the ErrorCode.
++.
++
++MessageId=0x1f
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_001F
++Language=ENU
++The specified session could not be found on the server. Background Intelligent Transfer Service (BITS) will try again.
++.
++
++MessageId=0x20
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_TOO_LARGE
++Language=ENU
++The job is too large for the server to accept. This job might exceed a job size limit set by the server administrator. Reduce the size of the job, and then try again.
++.
++
++MessageId=0x21
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_STRING_TOO_LONG
++Language=ENU
++The specified string is too long.
++.
++
++MessageId=0x22
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_CLIENT_SERVER_PROTOCOL_MISMATCH
++Language=ENU
++The client and server versions of Background Intelligent Transfer Service (BITS) are incompatible.
++.
++
++MessageId=0x23
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_SERVER_EXECUTE_ENABLED
++Language=ENU
++Execute permissions are enabled on the Internet Information Services (IIS) virtual directory associated with the remote file specified in the job. To upload files to the virtual directory, disable execute permissions on the virtual directory.
++.
++
++MessageId=0x25
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_USERNAME_TOO_LARGE
++Language=ENU
++The user name cannot be longer than 300 characters. Try again with a shorter name.
++.
++
++MessageId=0x26
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_PASSWORD_TOO_LARGE
++Language=ENU
++The password cannot be longer than 65536 characters. Try again with a shorter password.
++.
++
++MessageId=0x27
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INVALID_AUTH_TARGET
++Language=ENU
++The authentication target specified in the credentials is not defined.
++.
++
++MessageId=0x28
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INVALID_AUTH_SCHEME
++Language=ENU
++The authentication scheme specified in the credentials is not defined.
++.
++
++MessageId=0x29
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0029
++Language=ENU
++The specified file name does not match any of the files in the job.
++.
++
++MessageId=0x2b
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INVALID_RANGE
++Language=ENU
++The requested byte range extends beyond the end of the web page. Use byte ranges that are wholly within the page.
++.
++
++MessageId=0x2c
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_OVERLAPPING_RANGES
++Language=ENU
++The list of byte ranges contains some overlapping ranges, which are not supported.
++.
++
++MessageId=0x2d
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_002D
++Language=ENU
++A connection could not be established.
++.
++
++MessageId=0x2e
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_002E
++Language=ENU
++The connection was closed prematurely.
++.
++
++MessageId=0x3e
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_BLOCKED_BY_POLICY
++Language=ENU
++Group Policy settings prevent background jobs from running at this time.
++.
++
++MessageId=0x3f
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INVALID_PROXY_INFO
++Language=ENU
++The supplied proxy server or bypass list is invalid.
++.
++
++MessageId=0x40
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_INVALID_CREDENTIALS
++Language=ENU
++The format of the supplied security credentials is invalid.
++.
++
++MessageId=0x41
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0041
++Language=ENU
++The application chose an unsupported hashing algorithm.
++.
++
++MessageId=0x42
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_RECORD_DELETED
++Language=ENU
++The chosen peer-cache record has been deleted. The attempt to update it has been abandoned.
++.
++
++MessageId=0x43
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0043
++Language=ENU
++Another application thread is already updating the peer-cache record.
++.
++
++MessageId=0x44
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0044
++Language=ENU
++The system is already searching for peers. Retry the operation after a few seconds.
++.
++
++MessageId=0x45
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_UPNP_ERROR
++Language=ENU
++A Universal Plug and Play (UPnP) error has occurred. Please check your Internet Gateway Device.
++.
++
++MessageId=0x46
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0046
++Language=ENU
++The test option is blocking the download after the search completed.
++.
++
++MessageId=0x47
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_PEERCACHING_DISABLED
++Language=ENU
++Peer-caching is disabled.
++.
++
++MessageId=0x48
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_BUSYCACHERECORD
++Language=ENU
++The peer-cache record is in use and cannot be deleted at this time. Try again later.
++.
++
++MessageId=0x49
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_TOO_MANY_JOBS_PER_USER
++Language=ENU
++The job count for the current user has exceeded the per-user job limit.
++.
++
++MessageId=0x50
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_TOO_MANY_JOBS_PER_MACHINE
++Language=ENU
++The job count for the current computer has exceeded the per-computer job limit.
++.
++
++MessageId=0x51
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_TOO_MANY_FILES_IN_JOB
++Language=ENU
++The file count for the current job has exceeded the per-job file limit.
++.
++
++MessageId=0x52
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_TOO_MANY_RANGES_IN_FILE
++Language=ENU
++The range count for the current file has exceeded the per-file range limit.
++.
++
++MessageId=0x53
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_VALIDATION_FAILED
++Language=ENU
++The application requested data from a web site, but the response was invalid. Using Event Viewer, check the log 'Application Logs \ Microsoft \ Windows \ Bits-client \ Operational' for more details.
++.
++
++MessageId=0x54
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MAXDOWNLOAD_TIMEOUT
++Language=ENU
++BITS timed out while downloading the job. The download did not complete within the maximum download time set for the job.
++.
++
++MessageId=0x56
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0056
++Language=ENU
++The job is configured to use a different security token for some operations, but the token is not currently available. The application must provide a token and then resume the job.
++.
++
++MessageId=0x57
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0057
++Language=ENU
++SetProperty() or GetProperty() called with an unknown property ID.
++.
++
++MessageId=0x58
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0058
++Language=ENU
++Unable to call SetProperty() on a read-only property.
++.
++
++MessageId=0x59
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0059
++Language=ENU
++The job's cost transfer policy settings prevent the job from transferring at this time.
++.
++
++MessageId=0x60
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0060
++Language=ENU
++The property is supported for download jobs only.
++.
++
++MessageId=0x61
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0061
++Language=ENU
++The property cannot be changed after adding a file to job.
++.
++
++MessageId=0x62
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0062
++Language=ENU
++The property cannot be changed after Resuming the job.
++.
++
++MessageId=0x63
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0063
++Language=ENU
++The value provided for BITS_JOB_PROPERTY_MAX_DOWNLOAD_SIZE property is invalid. Please provide value between 1 and UINT64_MAX.
++.
++
++MessageId=0x64
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0064
++Language=ENU
++BITS cannot continue downloading the job. The download reached the maximum download size limit set on the job.
++.
++
++MessageId=0x65
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0065
++Language=ENU
++The transfer was paused because the computer is in power-saving mode. The transfer will resume when the computer wakes up.
++.
++
++MessageId=0x66
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0066
++Language=ENU
++The value provided for BITS_JOB_PROPERTY_USE_STORED_CREDENTIALS property is invalid. The property is only supported for Proxy (BG_AUTH_TARGET_PROXY) targets.
++.
++
++MessageId=0x67
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0067
++Language=ENU
++The job's BITS_JOB_PROPERTY_POWER_FLAGS settings prevent the job from transferring while the device is on battery power. The transfer will resume when the system reconnects to A/C power.
++.
++
++MessageId=0x68
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0068
++Language=ENU
++Battery Saver mode is preventing the job from transferring. The transfer will resume when the system exits Battery Saver mode or reconnects to A/C power. If this job represents foreground work that should proceed even in Battery Saver mode, use priority BG_JOB_PRIORITY_FOREGROUND.
++.
++
++MessageId=0x69
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0069
++Language=ENU
++An operation did not complete within the expected time interval.
++.
++
++MessageId=0x6a
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_006A
++Language=ENU
++An app package matching the job owner or COM caller was not found.
++.
++
++MessageId=0x6b
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_006B
++Language=ENU
++BITS usage by app packages cannot be supported on this device because one or more dependencies are missing.
++.
++
++MessageId=0x6c
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_006C
++Language=ENU
++BITS persistent state corruption was detected. The necessary steps will be taken to fix this issue once BITS is restarted. BITS will now shutdown.
++.
++
++MessageId=0x6d
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_006D
++Language=ENU
++BITS IBackgroundCopyFile6 methods are not supported in SMB, dynamic content, multirange, upload, or upload-reply transfers.
++.
++
++MessageId=0x6e
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_006E
++Language=ENU
++The background access settings of the job's owner app prevent the job from transferring at this time.
++.
++
++MessageId=0x6f
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_006F
++Language=ENU
++The job was paused because there is an active Game Mode recipient that isn't the job's owner. The job will resume once the Game Mode recipient loses input focus or is closed.
++.
++
++MessageId=0x70
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0070
++Language=ENU
++The job was paused due to system resource constraints. The job will automatically resume once system conditions change.
++.
++
++MessageId=0x71
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0071
++Language=ENU
++The requested action is not supported by jobs configured with a custom HTTP method.
++.
++
++MessageId=0x72
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0072
++Language=ENU
++The current job configuration is not compatible with the requested action.
++.
++
++MessageId=0x73
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0073
++Language=ENU
++The remote file was changed during the transfer. If this is expected, call Resume on the job to initiate a retry.
++.
++
++MessageId=0x74
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0074
++Language=ENU
++The job is configured to raise a certificate validation callback, but the callback object is not currently available. The job owner must provide a new callback object and then resume the job.
++.
++
++MessageId=0x75
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_MSG_0075
++Language=ENU
++This method should only be called when the job is in a paused state (SUSPENDED/ERROR/TRANSFERRED).
++.
++
++MessageId=0x76
++Severity=CoError
++Facility=BackgroundCopy
++SymbolicName=BG_E_ERROR_CONTEXT_SERVER_CERTIFICATE_CALLBACK
++Language=ENU
++The error occurred while the user-provided server certificate validation callback was being processed.
++.
+--- a/dlls/qmgr/file.c	2026-12-11 13:10:48.404226580 -0300
++++ b/dlls/qmgr/file.c	2026-12-11 13:10:48.410226636 -0300
+@@ -196,24 +196,27 @@
+     return S_OK;
+ }
+ 
++/* Windows: 2xx is success, every other status fails the file with BG_E_HTTP_ERROR_<status>, which is
++ * 0x80190000 + status (403 -> 0x80190193, 429 -> 0x801901ad). Windows makes 408 and 5xx transient errors and retries
++ * them later; Wine's BITS has no retry yet, so they fail the job like the others (the application may Resume it). */
+ static HRESULT hresult_from_http_response(DWORD code)
+ {
+-    switch (code)
+-    {
+-    case 200: return S_OK;
+-    case 400: return BG_E_HTTP_ERROR_400;
+-    case 401: return BG_E_HTTP_ERROR_401;
+-    case 404: return BG_E_HTTP_ERROR_404;
+-    case 407: return BG_E_HTTP_ERROR_407;
+-    case 414: return BG_E_HTTP_ERROR_414;
+-    case 501: return BG_E_HTTP_ERROR_501;
+-    case 503: return BG_E_HTTP_ERROR_503;
+-    case 504: return BG_E_HTTP_ERROR_504;
+-    case 505: return BG_E_HTTP_ERROR_505;
+-    default:
+-        FIXME("unhandled response code %lu\n", code);
+-        return S_OK;
+-    }
++    if (code >= 200 && code < 300) return S_OK;
++    if (code >= 100 && code < 1000) return MAKE_HRESULT(SEVERITY_ERROR, 0x19, code);
++    FIXME("unexpected response code %lu\n", code);
++    return BG_E_INVALID_SERVER_RESPONSE;
++}
++
++/* Record why the file failed, so that IBackgroundCopyJob::GetError has an error to return. */
++static void set_file_error(BackgroundCopyJobImpl *job, BackgroundCopyFileImpl *file, HRESULT code)
++{
++    EnterCriticalSection(&job->cs);
++    job->error.code = code;
++    job->error.context = BG_ERROR_CONTEXT_REMOTE_FILE;
++    if (job->error.file) IBackgroundCopyFile2_Release(job->error.file);
++    job->error.file = &file->IBackgroundCopyFile2_iface;
++    IBackgroundCopyFile2_AddRef(job->error.file);
++    LeaveCriticalSection(&job->cs);
+ }
+ 
+ static void CALLBACK progress_callback_http(HINTERNET handle, DWORD_PTR context, DWORD status,
+@@ -234,22 +237,17 @@
+         if (WinHttpQueryHeaders(handle, WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
+                                 NULL, &code, &size, NULL))
+         {
+-            if ((job->error.code = hresult_from_http_response(code)))
++            HRESULT hr = hresult_from_http_response(code);
++            if (hr != S_OK)
+             {
+-                EnterCriticalSection(&job->cs);
+-
+-                job->error.context = BG_ERROR_CONTEXT_REMOTE_FILE;
+-                if (job->error.file) IBackgroundCopyFile2_Release(job->error.file);
+-                job->error.file = &file->IBackgroundCopyFile2_iface;
+-                IBackgroundCopyFile2_AddRef(job->error.file);
+-
+-                LeaveCriticalSection(&job->cs);
++                set_file_error(job, file, hr);
+                 transitionJobState(job, BG_JOB_STATE_TRANSFERRING, BG_JOB_STATE_ERROR);
+             }
+             else
+             {
+                 EnterCriticalSection(&job->cs);
+ 
++                job->error.code = S_OK;
+                 job->error.context = 0;
+                 if (job->error.file)
+                 {
+@@ -276,8 +274,10 @@
+     case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+     {
+         WINHTTP_ASYNC_RESULT *result = (WINHTTP_ASYNC_RESULT *)buf;
+-        job->error.code = HRESULT_FROM_WIN32(result->dwError);
+-        transitionJobState(job, BG_JOB_STATE_TRANSFERRING, BG_JOB_STATE_ERROR);
++        /* e.g. 0x80072ee7 for a host name that does not resolve, as on Windows (there a transient error) */
++        set_file_error(job, file, HRESULT_FROM_WIN32(result->dwError));
++        if (!transitionJobState(job, BG_JOB_STATE_CONNECTING, BG_JOB_STATE_ERROR))
++            transitionJobState(job, BG_JOB_STATE_TRANSFERRING, BG_JOB_STATE_ERROR);
+         break;
+     }
+     default: break;
+--- a/dlls/qmgr/job.c	2026-12-11 13:10:48.404226580 -0300
++++ b/dlls/qmgr/job.c	2026-12-11 13:10:48.409226626 -0300
+@@ -138,14 +138,54 @@
+     return BG_E_FILE_NOT_AVAILABLE;
+ }
+ 
++/* The text for a BITS or system error, as Windows' qmgr gives it: its own message table (bitsmsg.mc: the HTTP
++ * status and BG_E_* texts), then the system's, then for WinINet/WinHTTP codes (12001-12175) wininet's.
++ * Only English is built in: another language falls back to it. The caller frees the string with CoTaskMemFree. */
++static HRESULT format_error_text(DWORD id, DWORD lang, WCHAR **text)
++{
++    static const DWORD flags = FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_IGNORE_INSERTS;
++    HMODULE qmgr = NULL, wininet = NULL;
++    WCHAR *buf = NULL;
++    DWORD n = 0, code = HRESULT_CODE(id), i;
++
++    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++                       (const WCHAR *)format_error_text, &qmgr);
++    if (HRESULT_FACILITY(id) == FACILITY_WIN32 && code > 12000 && code <= 12175)
++        wininet = LoadLibraryExW(L"wininet.dll", NULL, LOAD_LIBRARY_AS_DATAFILE);
++    for (i = 0; !n && i < 2; i++)
++    {
++        DWORD l = i ? 0 : lang;
++        if (i && !lang) break;
++        if (qmgr) n = FormatMessageW(flags | FORMAT_MESSAGE_FROM_HMODULE, qmgr, id, l, (WCHAR *)&buf, 0, NULL);
++        if (!n) n = FormatMessageW(flags | FORMAT_MESSAGE_FROM_SYSTEM, NULL, id, l, (WCHAR *)&buf, 0, NULL);
++        if (!n && HRESULT_FACILITY(id) == FACILITY_WIN32)
++        {
++            n = FormatMessageW(flags | FORMAT_MESSAGE_FROM_SYSTEM, NULL, code, l, (WCHAR *)&buf, 0, NULL);
++            if (!n && wininet)
++                n = FormatMessageW(flags | FORMAT_MESSAGE_FROM_HMODULE, wininet, code, l, (WCHAR *)&buf, 0, NULL);
++        }
++    }
++    if (wininet) FreeLibrary(wininet);
++    if (!n) return HRESULT_FROM_WIN32(GetLastError());
++
++    *text = CoTaskMemAlloc((n + 1) * sizeof(WCHAR));
++    if (*text) memcpy(*text, buf, (n + 1) * sizeof(WCHAR));
++    LocalFree(buf);
++    return *text ? S_OK : E_OUTOFMEMORY;
++}
++
+ static HRESULT WINAPI copy_error_GetErrorDescription(
+     IBackgroundCopyError *iface,
+     DWORD LanguageId,
+     LPWSTR *pErrorDescription)
+ {
+     struct copy_error *error = impl_from_IBackgroundCopyError(iface);
+-    FIXME("(%p)->(%p)\n", error, pErrorDescription);
+-    return E_NOTIMPL;
++
++    TRACE("(%p)->(%#lx %p)\n", error, LanguageId, pErrorDescription);
++
++    if (!pErrorDescription) return E_INVALIDARG;
++    *pErrorDescription = NULL;
++    return format_error_text(error->code, LanguageId, pErrorDescription);
+ }
+ 
+ static HRESULT WINAPI copy_error_GetErrorContextDescription(
+@@ -153,18 +193,59 @@
+     DWORD LanguageId,
+     LPWSTR *pContextDescription)
+ {
++    /* BG_E_ERROR_CONTEXT_* message ids, by BG_ERROR_CONTEXT */
++    static const DWORD context_text[] =
++    {
++        0,          /* NONE */
++        0x80200007, /* UNKNOWN */
++        0x80200008, /* GENERAL_QUEUE_MANAGER */
++        0x8020000c, /* QUEUE_MANAGER_NOTIFICATION */
++        0x80200009, /* LOCAL_FILE */
++        0x8020000a, /* REMOTE_FILE */
++        0x8020000b, /* GENERAL_TRANSPORT */
++        0x8020001e, /* REMOTE_APPLICATION */
++        0x80200076, /* SERVER_CERTIFICATE_CALLBACK */
++    };
+     struct copy_error *error = impl_from_IBackgroundCopyError(iface);
+-    FIXME("(%p)->(%p)\n", error, pContextDescription);
+-    return E_NOTIMPL;
++
++    TRACE("(%p)->(%#lx %p)\n", error, LanguageId, pContextDescription);
++
++    if (!pContextDescription) return E_INVALIDARG;
++    *pContextDescription = NULL;
++    if (error->context >= ARRAY_SIZE(context_text) || !context_text[error->context]) return E_INVALIDARG;
++    return format_error_text(context_text[error->context], LanguageId, pContextDescription);
+ }
+ 
++/* The scheme of the failed file's URL, lower case ("https"), as Windows returns it. */
+ static HRESULT WINAPI copy_error_GetProtocol(
+     IBackgroundCopyError *iface,
+     LPWSTR *pProtocol)
+ {
+     struct copy_error *error = impl_from_IBackgroundCopyError(iface);
+-    FIXME("(%p)->(%p)\n", error, pProtocol);
+-    return E_NOTIMPL;
++    WCHAR *url = NULL, *colon;
++    HRESULT hr;
++    size_t len;
++
++    TRACE("(%p)->(%p)\n", error, pProtocol);
++
++    if (!pProtocol) return E_INVALIDARG;
++    *pProtocol = NULL;
++    if (!error->file) return BG_E_PROTOCOL_NOT_AVAILABLE;
++    if (FAILED(hr = IBackgroundCopyFile2_GetRemoteName(error->file, &url))) return hr;
++    if (!(colon = wcschr(url, ':')) || colon == url)
++    {
++        CoTaskMemFree(url);
++        return BG_E_PROTOCOL_NOT_AVAILABLE;
++    }
++    len = colon - url;
++    if ((*pProtocol = CoTaskMemAlloc((len + 1) * sizeof(WCHAR))))
++    {
++        memcpy(*pProtocol, url, len * sizeof(WCHAR));
++        (*pProtocol)[len] = 0;
++        wcslwr(*pProtocol);
++    }
++    CoTaskMemFree(url);
++    return *pProtocol ? S_OK : E_OUTOFMEMORY;
+ }
+ 
+ static const IBackgroundCopyErrorVtbl copy_error_vtbl =
