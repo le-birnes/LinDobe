@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Setup no longer stops with "mv: cannot stat '...tar.gz.part'".** On first start setup begins by itself after 4 seconds; clicking Set up in that time started a second setup beside it, and the two downloads of the graphics layers broke each other. The hub now starts setup once, and setup and its downloads run one at a time: a second one waits for the first (#130).
+- **A data folder that doesn't exist yet no longer stops LinDobe from opening.** With `LINDOBE_HOME` set to a new folder more than one level deep, the free-space check failed and the window didn't open; it now measures the nearest existing folder above it (#129).
 
 ## 0.7.5 - 2026-12-11
 
