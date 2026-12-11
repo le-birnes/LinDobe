@@ -62,6 +62,12 @@ if [ -e /.flatpak-info ] && [ -z "${VK_DRIVER_FILES:-}${VK_ICD_FILENAMES:-}" ] &
    [ -d /usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d ]; then
   export VK_DRIVER_FILES=/usr/lib/x86_64-linux-gnu/GL/vulkan/icd.d
 fi
+# Flatpak: the OpenCL drivers After Effects and Premiere accept (Intel's, AMD's ROCm, NVIDIA's from the GL extension)
+# are listed in /app/etc/OpenCL/vendors; the loader would look in /etc/OpenCL/vendors, which the sandbox lacks, and
+# find none: without NVIDIA's CUDA, both apps then had no GPU at all.
+if [ -e /.flatpak-info ] && [ -z "${OCL_ICD_VENDORS:-}${OCL_ICD_FILENAMES:-}" ] && [ -d /app/etc/OpenCL/vendors ]; then
+  export OCL_ICD_VENDORS=/app/etc/OpenCL/vendors
+fi
 # AMD's OpenCL rejects some of Premiere's kernels without this, and those clips scrub black (#15). Only AMD's driver reads it.
 export AMD_OCL_BUILD_OPTIONS_APPEND="${AMD_OCL_BUILD_OPTIONS_APPEND--Wf,-Wno-error=incompatible-pointer-types}"
 
