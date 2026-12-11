@@ -107,7 +107,7 @@ Each release has `lindobe-<version>-x86_64.tar.zst`, built on Arch Linux. It con
 recent glibc it may work:
 
 ```sh
-sudo tar -C / -xf lindobe-0.7.4-x86_64.tar.zst   # from the latest release
+sudo tar -C / -xf lindobe-0.7.5-x86_64.tar.zst   # from the latest release
 sudo ln -sf /opt/lindobe/bin/lindobe /usr/local/bin/lindobe
 ```
 
@@ -212,7 +212,7 @@ nothing has to be set up again.
   `~/.config/lindobe/config`.
 - Menu entries are written again under the new names when you next open an app.
 - **Arch package:** `lindobe` replaces `adobewine` (and `lindobe-bin` replaces `adobewine-bin`):
-  `sudo pacman -U lindobe-0.7.4-1-x86_64.pkg.tar.zst` asks "Remove adobewine?": answer `y`.
+  `sudo pacman -U lindobe-0.7.5-1-x86_64.pkg.tar.zst` asks "Remove adobewine?": answer `y`.
 - **Prebuilt tarball:** it now unpacks to `/opt/lindobe`. Remove the old one with `sudo rm -rf /opt/adobewine`,
   and point your link at the new launcher:
   `sudo ln -sf /opt/lindobe/bin/lindobe /usr/local/bin/lindobe`.
