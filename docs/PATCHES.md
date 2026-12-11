@@ -199,6 +199,7 @@ to WineHQ; help with that is very welcome.
 | 0239 | winex11 | A borderless popup that covers its owner's window (Acrobat's dimmer behind "What's new" and other modal dialogs) is a normal window now, so the dialog opened after it shows above it instead of hidden underneath (#63). Test: tests/misc/dimoverlay.c |
 | 0240 | d2d1 | Direct2D lets go of a drawing target and its brushes after each draw and drops cached layer images of an old size. After Effects' video memory grew about 70 MB each time its panel layout changed and never came back |
 | 0241 | crypt32 | A certificate store closed with the "force" flag while the app still holds certificates from it is kept until the last one is released. Acrobat does this at every exit and ended with "Assertion failed: !context->ref" and exit code 3 (#63). Test: tests/misc/certforce.c |
+| 0242 | msi | Acrobat updates install. A patch that supersedes earlier ones in its family (MsiPatchSequence) now replaces them instead of being applied on top of them, and when a delta does not match the file on disk (or the file is missing) it is applied to the original file from the installation source or Acrobat's setup-file cache. Before, Acrobat's update reported success and changed no file |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

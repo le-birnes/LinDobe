@@ -1,0 +1,399 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] msi: Leave out superseded patches; apply a delta to the original file when the file on disk differs.
+
+Acrobat updates did not install. Acrobat's cumulative patches (AcrobatDCx64UpdNNN.msp) are made against the base
+package (21.001) and supersede the earlier ones through MsiPatchSequence (same PatchFamily, higher Sequence,
+msidbPatchSequenceSupersedeEarlier). Wine has no supersedence, so it applied the registered 26.002 patch first;
+the new patch's transforms then no longer matched the product version ("wasn't applicable") and msiexec reported
+success with no file changed. Two changes:
+
+- A registered patch that another patch of the same family supersedes is not applied when the package is opened,
+  as Windows keeps it superseded. The other patch is a registered one or the one this run applies:
+  MsiConfigureProductExW passes the PATCH= list to the package opening (msi_pending_patches).
+- PatchFiles: when a delta does not match the file on disk (ERROR_PATCH_WRONG_FILE: the superseded patch changed
+  it) or the file is missing, the delta is applied to the product's original file, extracted from the base
+  package's cabinet in the registered source, or else in Acrobat's own setup-file cache (CACHE_DIR). Windows uses
+  its baseline cache or the source for this; Wine has no baseline cache.
+
+Acrobat 26.002.22031 + AcrobatDCx64Upd2600322210.msp (msiexec /p ... /qn) in a copy of the prefix: before, success
+and 0 files changed (with only the first change: rollback at AcroPDF.dll, ERROR_PATCH_WRONG_FILE); after, 227
+deltas applied directly and 157 to the original file, DisplayVersion 26.003.22210, Acrobat.exe 26.3.22210.0,
+Acrobat starts and quits normally (#63 follow-up: Adobe's updater, 2026-12-11). Wine's msi tests not run (this tree
+is configured with --disable-tests).
+---
+ dlls/msi/files.c   |  134 +++++++++++++++++++++++++++++++++++++++++++++++++-
+ dlls/msi/msi.c     |   26 ++++++++++
+ dlls/msi/msipriv.h |    2 +
+ dlls/msi/package.c |    5 ++
+ dlls/msi/patch.c   |  139 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 304 insertions(+), 2 deletions(-)
+
+diff --git a/dlls/msi/files.c b/dlls/msi/files.c
+--- a/dlls/msi/files.c
++++ b/dlls/msi/files.c
+@@ -933,13 +933,143 @@
+     return TRUE;
+ }
+ 
++struct baseline_extract
++{
++    const WCHAR *key;
++    const WCHAR *path;
++    BOOL done;
++};
++
++static BOOL baseline_cb( MSIPACKAGE *package, const WCHAR *filename, DWORD action, WCHAR **path, DWORD *attrs,
++                         void *user )
++{
++    struct baseline_extract *be = user;
++
++    if (action == MSICABEXTRACT_BEGINEXTRACT)
++    {
++        if (be->done || wcscmp( filename, be->key )) return FALSE;
++        *path = wcsdup( be->path );
++        *attrs = FILE_ATTRIBUTE_NORMAL;
++    }
++    else if (action == MSICABEXTRACT_FILEEXTRACTED) be->done = TRUE;
++    return TRUE;
++}
++
++/* Copy the product's original (unpatched) copy of a file to "dest", from the cabinet the base package lists for
++ * it. The registered source comes first, then Acrobat's own cache of its setup files (CACHE_DIR). */
++static BOOL extract_baseline_file( MSIPACKAGE *package, MSIFILE *file, const WCHAR *dest )
++{
++    WCHAR local[MAX_PATH], dir[MAX_PATH], *dirs[3] = { NULL, NULL, NULL }, *copy;
++    MSIDATABASE *db;
++    MSIRECORD *row;
++    MSIMEDIAINFO mi;
++    MSICABDATA data;
++    struct baseline_extract be = { file->File, dest, FALSE };
++    DWORD len = ARRAY_SIZE(local);
++    UINT seq, i;
++
++    if (MsiGetProductInfoW( package->ProductCode, INSTALLPROPERTY_LOCALPACKAGEW, local, &len ))
++    {
++        TRACE("no local package for %s\n", debugstr_w(package->ProductCode));
++        return FALSE;
++    }
++    /* the install has the package open; read a copy */
++    if (!(copy = msi_create_temp_file( package->db ))) return FALSE;
++    if (!CopyFileW( local, copy, FALSE ) || MSI_OpenDatabaseW( copy, MSIDBOPEN_READONLY, &db ))
++    {
++        TRACE("can't open %s\n", debugstr_w(local));
++        DeleteFileW( copy );
++        free( copy );
++        return FALSE;
++    }
++    memset( &mi, 0, sizeof(mi) );
++    if (!(row = MSI_QueryGetRecord( db, L"SELECT `Sequence` FROM `File` WHERE `File` = '%s'", file->File )))
++    {
++        TRACE("%s is not in the base package\n", debugstr_w(file->File));
++        msiobj_release( &db->hdr );
++        DeleteFileW( copy );
++        free( copy );
++        return FALSE;
++    }
++    seq = MSI_RecordGetInteger( row, 1 );
++    msiobj_release( &row->hdr );
++    row = MSI_QueryGetRecord( db, L"SELECT `DiskId`, `Cabinet` FROM `Media` WHERE `LastSequence` >= %d "
++                                  L"ORDER BY `LastSequence`", seq );
++    msiobj_release( &db->hdr );
++    DeleteFileW( copy );
++    free( copy );
++    copy = NULL;
++    if (!row) return FALSE;
++    mi.disk_id = MSI_RecordGetInteger( row, 1 );
++    mi.cabinet = msi_dup_record_field( row, 2 );
++    msiobj_release( &row->hdr );
++    TRACE("%s: sequence %u, cabinet %s\n", debugstr_w(file->File), seq, debugstr_w(mi.cabinet));
++    if (!mi.cabinet || !mi.cabinet[0] || mi.cabinet[0] == '#')
++    {
++        free( mi.cabinet );
++        return FALSE;
++    }
++
++    len = ARRAY_SIZE(dir);
++    if (!MsiSourceListGetInfoW( package->ProductCode, NULL, package->Context, MSICODE_PRODUCT,
++                                INSTALLPROPERTY_LASTUSEDSOURCEW, dir, &len ))
++        dirs[0] = wcsdup( dir );
++    dirs[1] = msi_dup_property( package->db, L"CACHE_DIR" );
++
++    for (i = 0; i < ARRAY_SIZE(dirs) && !be.done; i++)
++    {
++        WCHAR *cab;
++        if (!dirs[i] || !dirs[i][0]) continue;
++        lstrcpynW( mi.sourcedir, dirs[i], ARRAY_SIZE(mi.sourcedir) - 1 );
++        if (mi.sourcedir[lstrlenW( mi.sourcedir ) - 1] != '\\') lstrcatW( mi.sourcedir, L"\\" );
++        if (!(cab = malloc( (lstrlenW( mi.sourcedir ) + lstrlenW( mi.cabinet ) + 1) * sizeof(WCHAR) ))) break;
++        lstrcpyW( cab, mi.sourcedir );
++        lstrcatW( cab, mi.cabinet );
++        TRACE("trying %s\n", debugstr_w(cab));
++        if (GetFileAttributesW( cab ) != INVALID_FILE_ATTRIBUTES)
++        {
++            data.package = package;
++            data.mi = &mi;
++            data.cb = baseline_cb;
++            data.curfile = NULL;
++            data.user = &be;
++            msi_cabextract( package, &mi, &data );
++            TRACE("%s from %s: %s\n", debugstr_w(file->File), debugstr_w(cab), be.done ? "extracted" : "not found");
++        }
++        free( cab );
++    }
++    for (i = 0; i < ARRAY_SIZE(dirs); i++) free( dirs[i] );
++    free( mi.cabinet );
++    return be.done;
++}
++
+ static UINT patch_file( MSIPACKAGE *package, MSIFILEPATCH *patch )
+ {
+     UINT r = ERROR_SUCCESS;
+-    WCHAR *tmpfile = msi_create_temp_file( package->db );
++    WCHAR *tmpfile = msi_create_temp_file( package->db ), *baseline;
++    DWORD err;
++    BOOL ok;
+ 
+     if (!tmpfile) return ERROR_INSTALL_FAILURE;
+-    if (apply_filepatch( package, patch->path, patch->File->TargetPath, tmpfile ))
++    ok = apply_filepatch( package, patch->path, patch->File->TargetPath, tmpfile );
++    err = ok ? 0 : GetLastError();
++    TRACE("%s: %d, error %#lx\n", debugstr_w(patch->File->File), ok, err);
++    /* The delta is made against the product's original file, but the file on disk is another version (an earlier
++     * patch, now superseded, changed it) or is missing. Windows then applies the delta to the original from its baseline cache
++     * or the installation source; Wine has no baseline cache, so take the original from the source cabinet. */
++    if (!ok && (err == ERROR_PATCH_WRONG_FILE || err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) &&
++        (baseline = msi_create_temp_file( package->db )))
++    {
++        if (extract_baseline_file( package, patch->File, baseline ))
++        {
++            ok = apply_filepatch( package, patch->path, baseline, tmpfile );
++            TRACE("%s: delta applied to the original file: %d\n", debugstr_w(patch->File->File), ok);
++        }
++        if (!ok) SetLastError( err );
++        DeleteFileW( baseline );
++        free( baseline );
++    }
++    if (ok)
+     {
+         if (!msi_is_global_assembly( patch->File->Component )) record_file_rollback( package, patch->File );
+         msi_delete_file( package, patch->File->TargetPath );
+diff --git a/dlls/msi/msi.c b/dlls/msi/msi.c
+--- a/dlls/msi/msi.c
++++ b/dlls/msi/msi.c
+@@ -834,6 +834,27 @@
+     return r;
+ }
+ 
++/* The value of PATCH= in a command line ("a.msp;b.msp"), or NULL. */
++static WCHAR *get_patch_property( const WCHAR *cmd )
++{
++    const WCHAR *p, *end;
++    WCHAR *ret;
++
++    for (p = cmd; p && (p = wcsstr( p, L"PATCH=" )); p += 6)
++    {
++        if (p != cmd && p[-1] != ' ' && p[-1] != '\t') continue;
++        p += 6;
++        if (*p == '"') end = wcschr( ++p, '"' );
++        else end = wcschr( p, ' ' );
++        if (!end) end = p + wcslen( p );
++        if (!(ret = malloc( (end - p + 1) * sizeof(WCHAR) ))) return NULL;
++        memcpy( ret, p, (end - p) * sizeof(WCHAR) );
++        ret[end - p] = 0;
++        return ret;
++    }
++    return NULL;
++}
++
+ UINT WINAPI MsiConfigureProductExW(LPCWSTR szProduct, int iInstallLevel,
+                         INSTALLSTATE eInstallState, LPCWSTR szCommandLine)
+ {
+@@ -861,7 +882,12 @@
+     if (r != ERROR_SUCCESS)
+         return r;
+ 
++    /* the patches this run applies (PATCH=), so that registered patches they supersede are not applied when the
++     * package is opened */
++    msi_pending_patches = get_patch_property( szCommandLine );
+     r = open_package(szProduct, NULL, context, &package);
++    free( msi_pending_patches );
++    msi_pending_patches = NULL;
+     if (r != ERROR_SUCCESS)
+         return r;
+ 
+diff --git a/dlls/msi/msipriv.h b/dlls/msi/msipriv.h
+--- a/dlls/msi/msipriv.h
++++ b/dlls/msi/msipriv.h
+@@ -840,6 +840,8 @@
+ extern UINT msi_check_patch_applicable( MSIPACKAGE *package, MSISUMMARYINFO *si );
+ extern UINT msi_apply_patches( MSIPACKAGE *package );
+ extern UINT msi_apply_registered_patch( MSIPACKAGE *package, LPCWSTR patch_code );
++extern WCHAR *msi_pending_patches;
++extern BOOL msi_patch_is_superseded( MSIPACKAGE *package, const WCHAR *patch_code );
+ extern void msi_free_patchinfo( MSIPATCHINFO *patch );
+ extern UINT msi_patch_assembly( MSIPACKAGE *, MSIASSEMBLY *, MSIFILEPATCH * );
+ 
+diff --git a/dlls/msi/package.c b/dlls/msi/package.c
+--- a/dlls/msi/package.c
++++ b/dlls/msi/package.c
+@@ -1508,6 +1508,11 @@
+ 
+         TRACE("found registered patch %s\n", debugstr_w(patch_code));
+ 
++        if (msi_patch_is_superseded( package, patch_code ))
++        {
++            index++;
++            continue;
++        }
+         r = msi_apply_registered_patch( package, patch_code );
+         if (r != ERROR_SUCCESS)
+         {
+diff --git a/dlls/msi/patch.c b/dlls/msi/patch.c
+--- a/dlls/msi/patch.c
++++ b/dlls/msi/patch.c
+@@ -992,6 +992,145 @@
+     return r;
+ }
+ 
++WCHAR *msi_pending_patches;
++
++#ifndef msidbPatchSequenceSupersedeEarlier
++#define msidbPatchSequenceSupersedeEarlier 0x0001
++#endif
++
++struct patch_sequence
++{
++    WCHAR *family;
++    WCHAR *product;
++    WCHAR *sequence;
++    UINT attributes;
++};
++
++/* compare dotted sequences ("26.003.22210.10000") field by field, numerically */
++static int compare_patch_sequence( const WCHAR *a, const WCHAR *b )
++{
++    while (*a || *b)
++    {
++        ULONG x = wcstoul( a, (WCHAR **)&a, 10 ), y = wcstoul( b, (WCHAR **)&b, 10 );
++        if (x != y) return x < y ? -1 : 1;
++        if (*a == '.') a++; else if (*a) break;
++        if (*b == '.') b++; else if (*b) break;
++    }
++    return 0;
++}
++
++/* the MsiPatchSequence rows of a patch file */
++static UINT get_patch_sequences( const WCHAR *file, struct patch_sequence **ret, UINT *count )
++{
++    MSIDATABASE *db;
++    MSIQUERY *view = NULL;
++    MSIRECORD *rec;
++    struct patch_sequence *seq = NULL, *tmp;
++    UINT n = 0, r;
++
++    *ret = NULL;
++    *count = 0;
++    if ((r = MSI_OpenDatabaseW( file, MSIDBOPEN_READONLY + MSIDBOPEN_PATCHFILE, &db ))) return r;
++    r = MSI_DatabaseOpenViewW( db, L"SELECT `PatchFamily`, `ProductCode`, `Sequence`, `Attributes` "
++                                   L"FROM `MsiPatchSequence`", &view );
++    if (r == ERROR_SUCCESS && (r = MSI_ViewExecute( view, 0 )) == ERROR_SUCCESS)
++    {
++        while (MSI_ViewFetch( view, &rec ) == ERROR_SUCCESS)
++        {
++            if ((tmp = realloc( seq, (n + 1) * sizeof(*seq) )))
++            {
++                seq = tmp;
++                seq[n].family = msi_dup_record_field( rec, 1 );
++                seq[n].product = msi_dup_record_field( rec, 2 );
++                seq[n].sequence = msi_dup_record_field( rec, 3 );
++                seq[n].attributes = MSI_RecordGetInteger( rec, 4 );
++                if (seq[n].family && seq[n].sequence) n++;
++                else { free( seq[n].family ); free( seq[n].product ); free( seq[n].sequence ); }
++            }
++            msiobj_release( &rec->hdr );
++        }
++    }
++    if (view) msiobj_release( &view->hdr );
++    msiobj_release( &db->hdr );
++    *ret = seq;
++    *count = n;
++    return ERROR_SUCCESS;
++}
++
++static void free_patch_sequences( struct patch_sequence *seq, UINT count )
++{
++    UINT i;
++    for (i = 0; i < count; i++) { free( seq[i].family ); free( seq[i].product ); free( seq[i].sequence ); }
++    free( seq );
++}
++
++static BOOL sequence_for_product( const struct patch_sequence *seq, const WCHAR *product )
++{
++    return !seq->product || !seq->product[0] || !product || !wcsicmp( seq->product, product );
++}
++
++/* TRUE if the patch in "other" supersedes one with these sequences: the same family, a higher sequence, and
++ * msidbPatchSequenceSupersedeEarlier set */
++static BOOL supersedes( const WCHAR *other, const struct patch_sequence *seq, UINT count, const WCHAR *product )
++{
++    struct patch_sequence *oseq;
++    UINT ocount, i, j;
++    BOOL ret = FALSE;
++
++    if (get_patch_sequences( other, &oseq, &ocount )) return FALSE;
++    for (i = 0; i < ocount && !ret; i++)
++    {
++        if (!(oseq[i].attributes & msidbPatchSequenceSupersedeEarlier)) continue;
++        if (!sequence_for_product( &oseq[i], product )) continue;
++        for (j = 0; j < count && !ret; j++)
++        {
++            if (!sequence_for_product( &seq[j], product ) || wcsicmp( seq[j].family, oseq[i].family )) continue;
++            ret = compare_patch_sequence( seq[j].sequence, oseq[i].sequence ) < 0;
++            if (ret) TRACE("family %s: %s superseded by %s in %s\n", debugstr_w(seq[j].family),
++                           debugstr_w(seq[j].sequence), debugstr_w(oseq[i].sequence), debugstr_w(other));
++        }
++    }
++    free_patch_sequences( oseq, ocount );
++    return ret;
++}
++
++/* A registered patch that a later patch of the same family supersedes is not applied (Windows keeps it as
++ * MSIPATCHSTATE_SUPERSEDED). The later patch is another registered one or one this run applies (PATCH=). Adobe
++ * Acrobat's cumulative patches are made against the base version and supersede the earlier ones: with the earlier
++ * patch applied first, their transforms no longer match the product version and no file was updated. */
++BOOL msi_patch_is_superseded( MSIPACKAGE *package, const WCHAR *patch_code )
++{
++    WCHAR file[MAX_PATH], other_code[GUID_SIZE], other[MAX_PATH], **pending;
++    struct patch_sequence *seq;
++    UINT count, i, r;
++    DWORD len = ARRAY_SIZE(file);
++    BOOL ret = FALSE;
++
++    if (MsiGetPatchInfoExW( patch_code, package->ProductCode, NULL, package->Context,
++                            INSTALLPROPERTY_LOCALPACKAGEW, file, &len )) return FALSE;
++    if (get_patch_sequences( file, &seq, &count ) || !count) return FALSE;
++
++    if (msi_pending_patches && (pending = msi_split_string( msi_pending_patches, ';' )))
++    {
++        for (i = 0; pending[i] && !ret; i++) ret = supersedes( pending[i], seq, count, package->ProductCode );
++        free( pending );
++    }
++    for (i = 0; !ret; i++)
++    {
++        r = MsiEnumPatchesExW( package->ProductCode, NULL, package->Context, MSIPATCHSTATE_APPLIED, i,
++                               other_code, NULL, NULL, NULL, NULL );
++        if (r != ERROR_SUCCESS) break;
++        if (!wcsicmp( other_code, patch_code )) continue;
++        len = ARRAY_SIZE(other);
++        if (MsiGetPatchInfoExW( other_code, package->ProductCode, NULL, package->Context,
++                                INSTALLPROPERTY_LOCALPACKAGEW, other, &len )) continue;
++        ret = supersedes( other, seq, count, package->ProductCode );
++    }
++    free_patch_sequences( seq, count );
++    if (ret) TRACE("not applying superseded patch %s\n", debugstr_w(patch_code));
++    return ret;
++}
++
+ UINT msi_apply_registered_patch( MSIPACKAGE *package, LPCWSTR patch_code )
+ {
+     UINT r;
