@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Desktops without a compositor: no black strips over see-through windows.** Windows that are partly transparent (Acrobat's dimmed window behind "What's new", menu shadows) were drawn with their faint parts solid black when the desktop runs no compositor, because X can't blend them there. Those faint parts are now left out (patch 0243, #63). Desktops with a compositor (KDE, GNOME, most Wayland sessions) are unchanged.
+
 ## 0.7.1 - 2026-12-10
 
 - **Acrobat updates install.** Adobe's Acrobat updates reported success but changed no file, so Acrobat stayed at the version it was installed with. Each Acrobat update replaces the earlier ones and is made against the original installation; Wine applied the earlier update first, and the new one no longer matched. Wine now leaves replaced updates out, and when a file on disk is not the one an update expects, it updates the original copy from Acrobat's setup files instead (patch 0242). Tested with the 26.003.22210 update on 26.002.22031.
