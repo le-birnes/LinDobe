@@ -203,6 +203,7 @@ to WineHQ; help with that is very welcome.
 | 0243 | winex11 | On a desktop with no compositor, the mostly transparent pixels of a see-through window are left out instead of drawn solid. Acrobat's dimmed window showed two black strips there (#63). Test: tests/misc/ulwalpha.c |
 | 0244 | msi | Acrobat's incremental updates (`_incr.msp`) install. They are made on top of the last full update, so that one is no longer left out as replaced, and their files are numbered after it instead of inside its range. Before, the update reported success and changed no file (#116) |
 | 0245 | win32u | Scroll bars draw themselves when a window is printed into a picture (WM_PRINT), also while hidden, as on Windows. Acrobat's darkened copy of its window behind "What's new" had black strips where its scroll bars are (#63). Test: tests/misc/sbprint.c |
+| 0246 | ntdll | Locks that no other thread is waiting on are taken and released about twice as fast (Windows' SRW locks; before, every release went through a shared wait-queue lock). After Effects' Face Tracking (Detailed Features) runs about 20% faster; other apps that lock very often gain too (#101). Tests: tests/misc/srwbench.c, srwstress.c |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

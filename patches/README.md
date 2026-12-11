@@ -438,6 +438,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   for it while hidden (as WM_PRINT does on Windows). Acrobat's opaque dimming overlay is a darkened printed copy of
   the window; it was black where the ScrollBar controls are (#63). tests/misc/sbprint.c: 4/4 not drawn before, 4/4
   drawn after. Not verified in Acrobat (its dimmed dialog does not appear here).
+- 0246 (2026-12-11): ntdll: exclusive SRW acquire tries one compare-exchange from free first; a shared acquirer that
+  waits sets bit 0x8000 of exclusive_waiters, and releases wake only counted exclusive waiters or flagged shared ones
+  (every release used to call RtlWakeAddressAll/Single, taking the wait-queue spin lock). srwbench: 33.8 -> 12.5 ns
+  exclusive, 24.5 -> 16.0 shared (Windows 10.0 / 10.6). srwstress 16-48 threads 64/32-bit PASS; kernel32 sync tests
+  unchanged (2 pre-existing failures). AE 2027 Face Tracking (Detailed), first run: 158 -> 131 s average (#101).
 - patches-deps/dxvk-3.1.1-flush-deferred-clears-before-external-rendering.patch (2026-12-10): beginExternalRendering()
   runs deferred clears first. Pristine 3.1.1 leaked every resized back buffer (tests/misc/resizeleak.c: 1,811 MB at
   400 resizes -> 61 MB) and dropped a clear issued right before Present.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Faster locking: After Effects' Face Tracking about 20% faster.** Face Tracking (Detailed Features) spent about half of its time in Wine's locks. Taking and releasing a lock that nobody else is waiting for now costs about a third of what it did, close to Windows (patch 0246, #101). Any app that locks very often gains too. Measured: a 10-second 1280x720 clip took 158 s and now 131 s (first run after starting After Effects).
+
 ## 0.7.3 - 2026-12-11
 
 - **Acrobat's smaller updates install too.** Besides full updates, Adobe's updater downloads small "incremental" updates made on top of the last full one (`AcrobatDCx64Upd…_incr.msp`). Those reported success and changed no file: Wine dropped the full update they build on, and then counted their files inside the full update's range, so every file change was skipped. Both are fixed (patch 0244, #116). Tested with 26.003.22110 updated to 26.003.22210 on an install without Acrobat's setup files, as Creative Cloud leaves it.

@@ -1,0 +1,84 @@
+From: le-birnes <226851066+le-birnes@users.noreply.github.com>
+Subject: [PATCH] ntdll: Uncontended SRW lock acquire and release without the wait-queue spin lock.
+
+After Effects' Face Tracking (Detailed Features) spent about half of its main thread in RtlAcquireSRWLockExclusive,
+RtlReleaseSRWLockExclusive and the RtlWakeAddressAll they called (perf, #101). Every release woke the lock's
+address, which takes a spin lock on a wait-queue bucket, even when nobody waited, and every exclusive acquire made
+two atomic operations. An uncontended pair cost 34 ns (shared 24 ns) against 10 ns on Windows.
+
+- Exclusive acquire: one compare-exchange from a free lock to owned, before the counting slow path.
+- A shared acquirer that is going to wait sets a flag bit (0x8000 of exclusive_waiters, whose bits 1-14 count the
+  exclusive waiters) in the same compare-exchange. Exclusive release wakes the exclusive waiters as before, the shared
+  waiters only when the flag is set (the release that lets them in clears it), and otherwise nobody. Shared release
+  wakes an exclusive waiter only when one is counted; exclusive waiters count themselves before they wait.
+
+tests/misc/srwbench.c: exclusive pair 33.8 -> 12.5 ns, shared 24.5 -> 16.0 ns (32-bit 13.5 / 17.5). srwstress.c
+(16, 32 and 48 threads; exclusive, shared, try-acquire, a condition variable; invariant and progress checks): PASS
+in 64- and 32-bit, throughput +11%. Wine's kernel32 sync tests (built standalone): same result before and after,
+443622 tests, the 2 failures at sync.c:416/420 that also fail without this patch. After Effects 2027, Face Tracking
+(Detailed Features) of a 10 s 1280x720 clip, first run after starting the app, two runs each: 158/159 s -> 136/125 s,
+main-thread CPU 139/140 s -> 107/107 s.
+---
+ dlls/ntdll/sync.c | 20 +++++++++++++++++---
+ 1 file changed, 17 insertions(+), 3 deletions(-)
+
+--- a/dlls/ntdll/sync.c
++++ b/dlls/ntdll/sync.c
+@@ -488,6 +488,12 @@
+ };
+ C_ASSERT( sizeof(struct srw_lock) == 4 );
+ 
++/* In exclusive_waiters: set by a shared acquirer before it waits, so that a release knows whether anyone needs
++ * waking. Without it every release called RtlWakeAddressAll/Single, which takes a wait-queue spin lock: an
++ * uncontended lock pair cost about three times what it does on Windows, and After Effects' face tracking spent half
++ * of its main thread there. Exclusive waiters are already counted (bits 1-14). */
++#define SRW_SHARED_WAITING ((short)0x8000)
++
+ /***********************************************************************
+  *              RtlInitializeSRWLock (NTDLL.@)
+  *
+@@ -514,6 +520,10 @@
+ void WINAPI RtlAcquireSRWLockExclusive( RTL_SRWLOCK *lock )
+ {
+     union { RTL_SRWLOCK *rtl; struct srw_lock *s; LONG *l; } u = { lock };
++    union { struct srw_lock s; LONG l; } owned = { .s = { .exclusive_waiters = 1, .owners = 1 } };
++
++    /* free: take it in one step */
++    if (!InterlockedCompareExchange( u.l, owned.l, 0 )) return;
+ 
+     InterlockedExchangeAdd16( &u.s->exclusive_waiters, 2 );
+ 
+@@ -576,6 +586,7 @@
+             }
+             else
+             {
++                new.s.exclusive_waiters |= SRW_SHARED_WAITING;
+                 wait = TRUE;
+             }
+         } while (InterlockedCompareExchange( u.l, new.l, old.l ) != old.l);
+@@ -602,11 +613,13 @@
+ 
+         new.s.owners = 0;
+         new.s.exclusive_waiters &= ~1;
++        /* the last exclusive user lets the shared waiters in */
++        if (new.s.exclusive_waiters == SRW_SHARED_WAITING) new.s.exclusive_waiters = 0;
+     } while (InterlockedCompareExchange( u.l, new.l, old.l ) != old.l);
+ 
+-    if (new.s.exclusive_waiters)
++    if (new.s.exclusive_waiters & ~SRW_SHARED_WAITING)
+         RtlWakeAddressSingle( &u.s->owners );
+-    else
++    else if (old.s.exclusive_waiters & SRW_SHARED_WAITING)
+         RtlWakeAddressAll( u.s );
+ }
+ 
+@@ -629,7 +642,8 @@
+         --new.s.owners;
+     } while (InterlockedCompareExchange( u.l, new.l, old.l ) != old.l);
+ 
+-    if (!new.s.owners)
++    /* exclusive waiters count themselves before they wait */
++    if (!new.s.owners && (new.s.exclusive_waiters & ~SRW_SHARED_WAITING))
+         RtlWakeAddressSingle( &u.s->owners );
+ }
+ 
