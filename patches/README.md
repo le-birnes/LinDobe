@@ -429,3 +429,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - patches-deps/dxvk-3.1.1-lock-allocator-for-imports.patch (2026-11-19): backport of upstream DXVK 0847af33b7
   (lock the allocator for imported and sparse allocations). Audition's effect dialogs froze after a free-list race
   in DXVK's allocator; 207 of 207 dialogs open in one session with it.
+- 0242 (2026-12-11): msi: registered patches superseded by another patch of the same family (MsiPatchSequence,
+  msidbPatchSequenceSupersedeEarlier; the other patch registered or in this run's PATCH=) are not applied when the
+  package opens; PatchFiles applies a delta that does not match the file on disk (ERROR_PATCH_WRONG_FILE) or whose
+  file is missing to the original file, extracted from the base package's cabinet (registered source, then
+  Acrobat's CACHE_DIR). Acrobat 26.002.22031 + AcrobatDCx64Upd2600322210.msp: before 0 files changed, after
+  26.003.22210 (227 deltas direct, 157 on the original file), Acrobat starts.
