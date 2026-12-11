@@ -1,0 +1,11 @@
+#!/bin/bash
+# @NAME@: run After Effects' @EXE@ through LinDobe's Wine for the After Effects MCP servers.
+# Linux paths in the arguments become Z: paths. Written by lindobe-ae-mcp setup.
+export WINEPREFIX="@PREFIX@" WINEDEBUG="${WINEDEBUG:--all}"
+@REQUIRE_RUNNING@
+args=()
+for a in "$@"; do
+  case "$a" in /*) a="Z:${a//\//\\}" ;; esac
+  args+=("$a")
+done
+exec "@WINE@" "C:\\Program Files\\Adobe\\@AEDIR@\\Support Files\\@EXE@" "${args[@]}"

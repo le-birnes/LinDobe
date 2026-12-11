@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **After Effects can now be used by AI assistants (MCP).** `lindobe mcp aftereffects setup` connects After Effects to Claude, Cursor and other MCP clients. It runs two community projects, kumoproductions/mcp-aftereffects and a-y-ibrahim/after-effects-mcp, together as one server with one agent inside After Effects, so no panel has to stay open, and it handles the Linux and Windows paths between them. Tested in After Effects 2027: building comps, effects, audio-driven animation, frame renders and aerender. See [After Effects and AI assistants](docs/AFTER-EFFECTS-MCP.md).
+
 ## 0.7.7 - 2026-12-11
 
 - **No more black box when right-clicking a document tab in Photoshop.** The fix for black menus in 0.6.4 kept a new menu hidden until it was drawn, but on Wayland desktops the screen could still show it one frame too early, as a black box, before its picture arrived. This happened mostly with the tab menu (Close, Close All…) on a busy or slower machine. Menus now stay hidden one screen refresh longer (about 25 ms, not noticeable), and the black box is gone: 0 black in 50 openings, against 17 in 30 before (#64, patch 0250).

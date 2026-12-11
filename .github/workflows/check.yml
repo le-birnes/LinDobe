@@ -17,6 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y shellcheck python3-pil python3-gi gir1.2-glib-2.0 desktop-file-utils shared-mime-info   # the runner's package list goes stale (404s)
-      - run: shellcheck -S error bin/lindobe bin/env.sh scripts/*.sh
+      - run: shellcheck -S error bin/lindobe bin/env.sh scripts/*.sh tools/ae-mcp/setup.sh
+      - run: for f in tools/ae-mcp/*.mjs; do node --check "$f"; done
       - run: /usr/bin/python3 -B -m unittest discover -s tests/launcher-icons -v
       - run: /usr/bin/python3 -B -m unittest discover -s tests/launcher -v
