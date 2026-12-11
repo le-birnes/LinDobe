@@ -1,0 +1,26 @@
+// LinDobe After Effects MCP agent (written by lindobe-ae-mcp setup; remove it to turn the agent off).
+// One resident script serves both bridges of LinDobe's unified server:
+//   kumoproductions/mcp-aftereffects: its resident agent, mailbox pinned below;
+//   a-y-ibrahim/after-effects-mcp: its command handling without the panel (bridge folder from LOCALAPPDATA).
+// Paths are as Wine shows them (Z: is Linux /).
+$.global.AE_MCP_RUNTIME_ROOT_OVERRIDE = "@KUMO_ROOT@";
+$.global.AE_MCP_AGENT_MAILBOX = "@KUMO_ROOT@/runtime";
+$.global.lindobeAeMcpLog = function (msg) {
+    try {
+        var f = new File("@KUMO_ROOT@/lindobe-agent.log");
+        f.encoding = "UTF-8";
+        if (f.open("a")) { f.writeln("[" + new Date().toString() + "] " + msg); f.close(); }
+    } catch (e) {}
+};
+(function () {
+    // aerender runs Startup scripts too (UI suppressed, no window): an agent there would answer for the open
+    // After Effects (kumoproductions would see two instances; the a-y-ibrahim bridge would run commands twice).
+    if (app.isUISuppressed) { $.global.lindobeAeMcpLog("UI suppressed (aerender): agent not started"); return; }
+    var files = [["kumoproductions agent", "@KUMO_AGENT@"], ["a-y-ibrahim bridge", "@AYI_HEADLESS@"]];
+    for (var i = 0; i < files.length; i++) {
+        var f = new File(files[i][1]);
+        if (!f.exists) { $.global.lindobeAeMcpLog(files[i][0] + ": missing " + files[i][1]); continue; }
+        try { $.evalFile(f); $.global.lindobeAeMcpLog(files[i][0] + ": loaded"); }
+        catch (e) { $.global.lindobeAeMcpLog(files[i][0] + ": " + (e && e.message) + " (line " + (e && e.line) + ")"); }
+    }
+})();
