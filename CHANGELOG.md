@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Flatpak now uses Intel and AMD graphics for rendering in After Effects and Premiere.** Without an NVIDIA card, both apps rendered on the CPU in the Flatpak: the sandbox's OpenCL loader found no driver, and Mesa's OpenCL driver, the only one for Intel and AMD there, is refused by Adobe. The Flatpak now includes the GPU makers' own OpenCL drivers, which Adobe accepts: Intel's compute-runtime 26.44 and AMD's ROCm 7.2.4 OpenCL (the same driver the Arch package uses with `rocm-opencl-runtime`). NVIDIA's comes with the Flatpak graphics extension as before. Tested on an Iris Xe: After Effects renders with Mercury GPU (OpenCL), and the frames match the CPU render exactly. The bundle grows to about 270 MB. AMD is waiting for a test on a Radeon card.
+
 ## 0.7.9 - 2026-12-11
 
 - **The Flatpak now includes Node, so `lindobe mcp aftereffects` works there too.** Run `flatpak run --command=lindobe io.github.le_birnes.LinDobe mcp aftereffects setup`; it prints the command to give your AI assistant. The server runs in its own sandbox and hands aerender and After Effects' scripting calls to the sandbox that runs Wine. Setup no longer needs git: without it, it downloads the same pinned versions as archives. New: `lindobe mcp aftereffects serve`, the command AI clients start (any install). Also everywhere: a call with After Effects closed now fails at once instead of after a timeout, and aerender's log, which the assistant reads, no longer drowns in GPU-layer messages.

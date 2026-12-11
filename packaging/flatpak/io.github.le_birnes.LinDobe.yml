@@ -209,3 +209,60 @@ modules:
     buildsystem: simple              # its setup downloads the pinned upstream commits as archives with curl)
     build-commands:
       - /usr/lib/sdk/node24/install-sdk.sh
+  - name: opencl-drivers             # last, so the modules above keep their build cache.
+    # GPU compute for After Effects and Premiere on Intel and AMD. Adobe accepts only OpenCL drivers from the GPU
+    # maker (Mesa's rusticl, in the runtime, is refused: "CL_PLATFORM_VENDOR check failed"), and NVIDIA's comes with
+    # the GL extension. Intel: compute-runtime 26.44 with its paired graphics compiler 2.43.9 and gmmlib (MIT).
+    # AMD: ROCm 7.2.4's OpenCL (rocm-opencl, hsa-rocr, comgr; MIT/NCSA), as the Arch package rocm-opencl-runtime;
+    # libdrm_amdgpu comes with the GL extension, libnuma (LGPL-2.1) from Ubuntu. The vendors' own Ubuntu 24.04
+    # packages, unchanged; env.sh points the OpenCL loader at /app/etc/OpenCL/vendors.
+    buildsystem: simple
+    build-commands:
+      - mkdir -p x && for d in d*.deb; do bsdtar -xOf "$d" 'data.tar*' | bsdtar -xf - -C x; done
+      - for d in x/opt/rocm-*/lib x/usr/lib/x86_64-linux-gnu x/usr/lib/x86_64-linux-gnu/intel-opencl x/usr/local/lib; do find "$d" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' -exec cp -a {} /app/lib/ \; ; done
+      - install -d /app/etc/OpenCL/vendors /app/share/licenses/opencl-drivers
+      - echo /app/lib/libigdrcl.so > /app/etc/OpenCL/vendors/intel.icd
+      - echo libamdocl64.so > /app/etc/OpenCL/vendors/amdocl64.icd
+      - echo libnvidia-opencl.so.1 > /app/etc/OpenCL/vendors/nvidia.icd
+      - find x/usr/share/doc x/opt/rocm-*/share/doc -type f \( -iname 'copyright' -o -iname 'LICENSE*' \) 2>/dev/null | while read -r f; do cp "$f" "/app/share/licenses/opencl-drivers/$(echo "$f" | tr '/' '_')"; done; true
+    sources:
+      - type: file
+        url: https://github.com/intel/compute-runtime/releases/download/26.44.40734.8/intel-opencl-icd_26.44.40734.8-0_amd64.deb
+        sha256: 9d54a23957cb695a9602d389e70d124b3734331a732e7e20074bb6894e221d22
+        dest-filename: d00.deb
+      - type: file
+        url: https://github.com/intel/compute-runtime/releases/download/26.44.40734.8/libigdgmm12_22.10.2_amd64.deb
+        sha256: 053fceadb84a1d2f9a30a0d1bc9b16424b3f1a90cc49900fcd80aadcf25c8a4d
+        dest-filename: d01.deb
+      - type: file
+        url: https://github.com/intel/intel-graphics-compiler/releases/download/v2.43.9/intel-igc-core-2_2.43.9%2B23453_amd64.deb
+        sha256: 552916f771d8ec69a04e88f7c5a760f29c9cb2302dbf721ebde2144eae94817f
+        dest-filename: d02.deb
+      - type: file
+        url: https://github.com/intel/intel-graphics-compiler/releases/download/v2.43.9/intel-igc-opencl-2_2.43.9%2B23453_amd64.deb
+        sha256: aec09bf2e1f30f6bfb79597a42b3f7d9935c5835c5cfbf863f28ceff48fc88d6
+        dest-filename: d03.deb
+      - type: file
+        url: https://repo.radeon.com/rocm/apt/7.2.4/pool/main/r/rocm-opencl/rocm-opencl_2.0.0.70204-93~24.04_amd64.deb
+        sha256: 4670f9770e82418a49087e55e0cc3066562e5b8ff763892fa8a672a099087909
+        dest-filename: d04.deb
+      - type: file
+        url: https://repo.radeon.com/rocm/apt/7.2.4/pool/main/h/hsa-rocr/hsa-rocr_1.18.0.70204-93~24.04_amd64.deb
+        sha256: 6af02a99d15efbf21ba0e20a333aac32e2d712aa4b325dd0617842f4cde64ab4
+        dest-filename: d05.deb
+      - type: file
+        url: https://repo.radeon.com/rocm/apt/7.2.4/pool/main/c/comgr/comgr_3.0.0.70204-93~24.04_amd64.deb
+        sha256: 02951341120d23ebf34b066a84ab172e4813cba4a601f910545c6658989bee87
+        dest-filename: d06.deb
+      - type: file
+        url: https://repo.radeon.com/rocm/apt/7.2.4/pool/main/r/rocm-core/rocm-core_7.2.4.70204-93~24.04_amd64.deb
+        sha256: dfe0d173da998a669921faf08351a01add377cd4d1b471865f921a03484974b6
+        dest-filename: d07.deb
+      - type: file
+        url: https://repo.radeon.com/rocm/apt/7.2.4/pool/main/r/rocprofiler-register/rocprofiler-register_0.6.0.70204-93~24.04_amd64.deb
+        sha256: 3b13874e567fa40b6eaf9f8d572d5c9a4ac780eb37496b31565755463a378295
+        dest-filename: d08.deb
+      - type: file
+        url: http://archive.ubuntu.com/ubuntu/pool/main/n/numactl/libnuma1_2.0.18-1build1_amd64.deb
+        sha256: 508daa855e99959acaa945e6a89d218e0be6b5727fd28773580942ff37cf5805
+        dest-filename: d09.deb
