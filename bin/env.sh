@@ -37,7 +37,9 @@ else LINDOBE_RUNTIME="$LINDOBE_HOME/runtime"; fi
 export LINDOBE_RUNTIME
 export PATH="$LINDOBE_RUNTIME/bin:$PATH"
 export WINEARCH=win64
-export WINEDEBUG="${WINEDEBUG:--all,+err}"
+# Quiet, but keep Wine's error messages: "err+all" is the err class of every channel ("+err" would only
+# turn on a channel named "err", so the logs had no errors at all, not even a failed assertion).
+export WINEDEBUG="${WINEDEBUG:--all,err+all}"
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d}"
 export FONTCONFIG_FILE="${FONTCONFIG_FILE:-$LINDOBE_SRC/config/fonts.conf}"
 mkdir -p "$LINDOBE_HOME/logs"

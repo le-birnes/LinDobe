@@ -6,7 +6,8 @@ First steps for any problem:
    printed when you start an app from a terminal.
 2. `lindobe report` builds a report (system, versions, log tail) with personal data
    removed, shows it to you, and can send it to the project. See [REPORTING.md](REPORTING.md).
-3. More detail in the log: start the app with `WINEDEBUG=+err,+seh,+loaddll lindobe photoshop`.
+3. More detail in the log: start the app with `WINEDEBUG=err+all,+seh,+loaddll lindobe photoshop`
+   (`err+all` keeps every error message; a plain `+err` would name a channel, not the errors).
 
 ## Installation and sign-in
 
