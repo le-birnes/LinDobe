@@ -1,0 +1,791 @@
+kernelbase: Implement private namespaces.
+
+Microsoft's .NET Framework makes one for every program when it starts. CreateBoundaryDescriptorW was a stub, so no program ran
+with it ("CLR error: 8007047e"). Tools in C# or Visual Basic that control InDesign from outside need it, because Mono, which
+stands in for the Framework, can't control programs through COM.
+
+- ntdll has the boundary descriptors: a name, SIDs and an integrity label.
+- A namespace is a directory object. Its name in \__wine_namespaces comes from the contents of the descriptor, so another
+  process finds it with the same descriptor. It loses the name when its last handle is closed, or when it's destroyed.
+- "alias\name" is looked up in the namespace that the process knows by this alias, for all objects that can have a name.
+- CheckTokenMembership counts the user of a token, not only the groups.
+
+Tests: tests/kernelbase/privns.c, 114 lines, the same as on Windows 11 except for two that have nothing to do with it.
+tests/kernelbase/member.c.
+
+--- a/dlls/kernel32/kernel32.spec
++++ b/dlls/kernel32/kernel32.spec
+@@ -141,7 +141,7 @@
+ @ stdcall -import AddConsoleAliasA(str str str)
+ @ stdcall -import AddConsoleAliasW(wstr wstr wstr)
+ @ stdcall -import AddDllDirectory(wstr)
+-# @ stub AddIntegrityLabelToBoundaryDescriptor
++@ stdcall AddIntegrityLabelToBoundaryDescriptor(ptr ptr)
+ # @ stub AddLocalAlternateComputerNameA
+ # @ stub AddLocalAlternateComputerNameW
+ @ stdcall -import AddRefActCtx(ptr)
+@@ -313,7 +313,7 @@
+ @ stdcall -import CreateNamedPipeW(wstr long long long long long long ptr)
+ # @ stub CreateNlsSecurityDescriptor
+ @ stdcall -import CreatePipe(ptr ptr ptr long)
+-# @ stub CreatePrivateNamespaceA
++@ stdcall CreatePrivateNamespaceA(ptr ptr str)
+ @ stdcall -import CreatePrivateNamespaceW(ptr ptr wstr)
+ @ stdcall -import CreateProcessA(str str ptr ptr long long ptr str ptr ptr)
+ @ stdcall -import CreateProcessAsUserA(long str str ptr ptr long long ptr str ptr ptr)
+@@ -1157,7 +1157,7 @@
+ @ stdcall OpenJobObjectW(long long wstr)
+ @ stdcall OpenMutexA(long long str)
+ @ stdcall -import OpenMutexW(long long wstr)
+-# @ stub OpenPrivateNamespaceA
++@ stdcall OpenPrivateNamespaceA(ptr str)
+ @ stdcall -import OpenPrivateNamespaceW(ptr wstr)
+ @ stdcall -import OpenProcess(long long long)
+ @ stdcall -import OpenProcessToken(long long ptr)
+--- a/dlls/kernel32/kernel_main.c
++++ b/dlls/kernel32/kernel_main.c
+@@ -220,6 +220,57 @@
+  */
+ HANDLE WINAPI CreateBoundaryDescriptorA(LPCSTR name, ULONG flags)
+ {
+-    FIXME("%s, %#lx - stub\n", debugstr_a(name), flags);
+-    return NULL;
++    UNICODE_STRING nameW;
++    HANDLE ret;
++
++    if (!RtlCreateUnicodeStringFromAsciiz( &nameW, name )) return NULL;
++    ret = CreateBoundaryDescriptorW( nameW.Buffer, flags );
++    RtlFreeUnicodeString( &nameW );
++    return ret;
++}
++
++/******************************************************************************
++ *          AddIntegrityLabelToBoundaryDescriptor    (KERNEL32.@)
++ */
++BOOL WINAPI AddIntegrityLabelToBoundaryDescriptor(HANDLE *boundary, PSID label)
++{
++    return set_ntstatus( RtlAddIntegrityLabelToBoundaryDescriptor( (OBJECT_BOUNDARY_DESCRIPTOR **)boundary, label ));
++}
++
++/******************************************************************************
++ *          CreatePrivateNamespaceA    (KERNEL32.@)
++ */
++HANDLE WINAPI CreatePrivateNamespaceA(SECURITY_ATTRIBUTES *sa, void *boundary, LPCSTR alias)
++{
++    UNICODE_STRING aliasW;
++    HANDLE ret;
++
++    if (!alias) return CreatePrivateNamespaceW( sa, boundary, NULL );
++    if (!RtlCreateUnicodeStringFromAsciiz( &aliasW, alias ))
++    {
++        SetLastError( ERROR_NOT_ENOUGH_MEMORY );
++        return NULL;
++    }
++    ret = CreatePrivateNamespaceW( sa, boundary, aliasW.Buffer );
++    RtlFreeUnicodeString( &aliasW );
++    return ret;
++}
++
++/******************************************************************************
++ *          OpenPrivateNamespaceA    (KERNEL32.@)
++ */
++HANDLE WINAPI OpenPrivateNamespaceA(void *boundary, LPCSTR alias)
++{
++    UNICODE_STRING aliasW;
++    HANDLE ret;
++
++    if (!alias) return OpenPrivateNamespaceW( boundary, NULL );
++    if (!RtlCreateUnicodeStringFromAsciiz( &aliasW, alias ))
++    {
++        SetLastError( ERROR_NOT_ENOUGH_MEMORY );
++        return NULL;
++    }
++    ret = OpenPrivateNamespaceW( boundary, aliasW.Buffer );
++    RtlFreeUnicodeString( &aliasW );
++    return ret;
+ }
+--- a/dlls/kernel32/kernel_private.h
++++ b/dlls/kernel32/kernel_private.h
+@@ -33,6 +33,7 @@
+ extern struct kernelbase_global_data *kernelbase_global_data;
+ 
+ NTSTATUS WINAPI BaseGetNamedObjectDirectory( HANDLE *dir );
++void WINAPI BasepAdjustObjectAttributesForPrivateNamespace( OBJECT_ATTRIBUTES *attr );
+ 
+ static inline BOOL set_ntstatus( NTSTATUS status )
+ {
+--- a/dlls/kernel32/sync.c
++++ b/dlls/kernel32/sync.c
+@@ -59,6 +59,7 @@
+         RtlInitUnicodeString( nameW, name );
+         attr->ObjectName = nameW;
+         BaseGetNamedObjectDirectory( &attr->RootDirectory );
++        BasepAdjustObjectAttributesForPrivateNamespace( attr );
+     }
+ }
+ 
+@@ -75,6 +76,7 @@
+     RtlInitUnicodeString( nameW, name );
+     BaseGetNamedObjectDirectory( &dir );
+     InitializeObjectAttributes( attr, nameW, inherit ? OBJ_INHERIT : 0, dir, NULL );
++    BasepAdjustObjectAttributesForPrivateNamespace( attr );
+     return TRUE;
+ }
+ 
+--- a/dlls/kernelbase/kernelbase.h
++++ b/dlls/kernelbase/kernelbase.h
+@@ -38,6 +38,7 @@
+ extern void init_locale( HMODULE module );
+ extern void init_console(void);
+ extern BOOL is_console_handle( HANDLE );
++extern void WINAPI BasepAdjustObjectAttributesForPrivateNamespace( OBJECT_ATTRIBUTES *attr );
+ 
+ extern const WCHAR windows_dir[];
+ extern const WCHAR system_dir[];
+--- a/dlls/kernelbase/kernelbase.spec
++++ b/dlls/kernelbase/kernelbase.spec
+@@ -91,7 +91,7 @@
+ @ stub BaseReleaseProcessDllPath
+ @ stub BaseReleaseProcessExePath
+ @ stub BaseUpdateAppcompatCache
+-# @ stub BasepAdjustObjectAttributesForPrivateNamespace
++@ stdcall BasepAdjustObjectAttributesForPrivateNamespace(ptr)
+ # @ stub BasepCopyFileCallback
+ # @ stub BasepCopyFileExW
+ # @ stub BasepNotifyTrackingService
+--- a/dlls/kernelbase/security.c
++++ b/dlls/kernelbase/security.c
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include <stdarg.h>
++#include <stdlib.h>
+ #include <string.h>
+ 
+ #include "ntstatus.h"
+@@ -32,6 +33,7 @@
+ 
+ #include "kernelbase.h"
+ #include "wine/debug.h"
++#include "wine/list.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(security);
+ 
+@@ -543,6 +545,8 @@
+  */
+ BOOL WINAPI CheckTokenMembership( HANDLE token, PSID sid_to_check, PBOOL is_member )
+ {
++    char buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
++    TOKEN_USER *user = (TOKEN_USER *)buffer;
+     PTOKEN_GROUPS token_groups = NULL;
+     HANDLE thread_token = NULL;
+     DWORD size, i;
+@@ -582,6 +586,15 @@
+         }
+     }
+ 
++    /* the user counts as well, not only the groups */
++    ret = GetTokenInformation(token, TokenUser, buffer, sizeof(buffer), &size);
++    if (!ret) goto exit;
++    if (EqualSid(sid_to_check, user->User.Sid))
++    {
++        *is_member = TRUE;
++        goto exit;
++    }
++
+     ret = GetTokenInformation(token, TokenGroups, NULL, 0, &size);
+     if (!ret && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+         goto exit;
+@@ -917,8 +930,10 @@
+  */
+ HANDLE WINAPI CreateBoundaryDescriptorW( LPCWSTR name, ULONG flags )
+ {
+-    FIXME("%s %lu - stub\n", debugstr_w(name), flags);
+-    return NULL;
++    UNICODE_STRING str;
++
++    RtlInitUnicodeString( &str, name );
++    return RtlCreateBoundaryDescriptor( &str, flags );
+ }
+ 
+ /******************************************************************************
+@@ -1563,35 +1578,258 @@
+     return set_ntstatus( status );
+ }
+ 
++/******************************************************************************
++ * Private namespaces
++ *
++ * A namespace is a directory object, and its name in \__wine_namespaces is made from the contents of the boundary
++ * descriptor. A process gives it an alias; sync.c finds "alias\name" in it.
++ ******************************************************************************/
++
++struct private_namespace
++{
++    struct list    entry;
++    HANDLE         handle;
++    UNICODE_STRING alias;
++};
++
++static struct list private_namespaces = LIST_INIT( private_namespaces );
++static RTL_SRWLOCK private_namespaces_lock = RTL_SRWLOCK_INIT;
++
++static int __cdecl compare_boundary_entries( const void *a, const void *b )
++{
++    const OBJECT_BOUNDARY_ENTRY *entry1 = *(const OBJECT_BOUNDARY_ENTRY **)a, *entry2 = *(const OBJECT_BOUNDARY_ENTRY **)b;
++
++    if (entry1->EntryType != entry2->EntryType) return entry1->EntryType < entry2->EntryType ? -1 : 1;
++    if (entry1->EntrySize != entry2->EntrySize) return entry1->EntrySize < entry2->EntrySize ? -1 : 1;
++    return memcmp( entry1 + 1, entry2 + 1, entry1->EntrySize - sizeof(*entry1) );
++}
++
++/* the creator of a namespace has to be inside its boundary */
++static NTSTATUS check_boundary_entry( const OBJECT_BOUNDARY_ENTRY *entry )
++{
++    char buffer[sizeof(TOKEN_MANDATORY_LABEL) + SECURITY_MAX_SID_SIZE];
++    PSID sid = (PSID)(entry + 1);
++    TOKEN_MANDATORY_LABEL *label = (TOKEN_MANDATORY_LABEL *)buffer;
++    DWORD error = GetLastError();
++    NTSTATUS status;
++    BOOL member;
++    ULONG size;
++
++    switch (entry->EntryType)
++    {
++    case OBNS_SID:
++        if (!CheckTokenMembership( NULL, sid, &member ) || !member) return STATUS_ACCESS_DENIED;
++        SetLastError( error );
++        break;
++    case OBNS_IL:
++        status = NtQueryInformationToken( GetCurrentThreadEffectiveToken(), TokenIntegrityLevel, label, sizeof(buffer), &size );
++        if (!status && *RtlSubAuthoritySid( label->Label.Sid, 0 ) < *RtlSubAuthoritySid( sid, 0 )) return STATUS_ACCESS_DENIED;
++        break;
++    default:
++        break;
++    }
++    return STATUS_SUCCESS;
++}
++
++/* the order of the SIDs doesn't matter, so they are sorted for the name */
++static NTSTATUS get_private_namespace_name( const OBJECT_BOUNDARY_DESCRIPTOR *descr, BOOL create, UNICODE_STRING *name )
++{
++    static const WCHAR prefixW[] = L"\\__wine_namespaces\\";
++    const OBJECT_BOUNDARY_ENTRY **entries;
++    NTSTATUS status = STATUS_SUCCESS;
++    ULONG i, j, pos, count = 0, len;
++    WCHAR *p;
++
++    if (!descr) return STATUS_ACCESS_VIOLATION;
++    if (descr->Version != 1 || !descr->Items || descr->Items > descr->TotalSize / sizeof(**entries))
++        return STATUS_INVALID_PARAMETER;
++
++    /* four digits for each character of the boundary's name, eight for each part of a SID */
++    len = wcslen( prefixW ) + 2 * descr->TotalSize;
++    if (len * sizeof(WCHAR) >= 65534) return STATUS_NAME_TOO_LONG;
++    if (!(entries = HeapAlloc( GetProcessHeap(), 0, descr->Items * sizeof(*entries) ))) return STATUS_NO_MEMORY;
++    if (!(name->Buffer = HeapAlloc( GetProcessHeap(), 0, (len + 1) * sizeof(WCHAR) )))
++    {
++        HeapFree( GetProcessHeap(), 0, entries );
++        return STATUS_NO_MEMORY;
++    }
++
++    for (pos = sizeof(*descr); count < descr->Items; pos += (entries[count++]->EntrySize + 7) & ~7)
++    {
++        entries[count] = (const OBJECT_BOUNDARY_ENTRY *)((const char *)descr + pos);
++        if (pos + sizeof(**entries) > descr->TotalSize ||
++            entries[count]->EntrySize < sizeof(**entries) || entries[count]->EntrySize > descr->TotalSize - pos)
++        {
++            status = STATUS_INVALID_PARAMETER;
++            break;
++        }
++        if (create && (status = check_boundary_entry( entries[count] ))) break;
++    }
++
++    if (!status)
++    {
++        qsort( entries, count, sizeof(*entries), compare_boundary_entries );
++        wcscpy( name->Buffer, prefixW );
++        p = name->Buffer + wcslen( prefixW );
++        for (i = 0; i < count; i++)
++        {
++            const BYTE *data = (const BYTE *)(entries[i] + 1);
++
++            *p++ = '0' + entries[i]->EntryType;
++            for (j = 0; j < entries[i]->EntrySize - sizeof(**entries); j++)
++            {
++                *p++ = L"0123456789abcdef"[data[j] >> 4];
++                *p++ = L"0123456789abcdef"[data[j] & 15];
++            }
++        }
++        *p = 0;
++        name->Length = (p - name->Buffer) * sizeof(WCHAR);
++        name->MaximumLength = name->Length + sizeof(WCHAR);
++    }
++    else HeapFree( GetProcessHeap(), 0, name->Buffer );
++    HeapFree( GetProcessHeap(), 0, entries );
++    return status;
++}
++
++static NTSTATUS add_private_namespace( HANDLE handle, const WCHAR *alias )
++{
++    struct private_namespace *ns, *ptr;
++    SIZE_T len = alias ? wcslen( alias ) * sizeof(WCHAR) : 0;
++    NTSTATUS status = STATUS_SUCCESS;
++
++    if (len >= 65534) return STATUS_NAME_TOO_LONG;
++    if (!(ns = HeapAlloc( GetProcessHeap(), 0, sizeof(*ns) + len + sizeof(WCHAR) ))) return STATUS_NO_MEMORY;
++    ns->handle = handle;
++    ns->alias.Buffer = (WCHAR *)(ns + 1);
++    ns->alias.Length = len;
++    ns->alias.MaximumLength = len + sizeof(WCHAR);
++    memcpy( ns->alias.Buffer, alias ? alias : L"", len + sizeof(WCHAR) );
++
++    RtlAcquireSRWLockExclusive( &private_namespaces_lock );
++    LIST_FOR_EACH_ENTRY( ptr, &private_namespaces, struct private_namespace, entry )
++    {
++        if (!RtlEqualUnicodeString( &ptr->alias, &ns->alias, TRUE )) continue;
++        status = STATUS_DUPLICATE_NAME;
++        break;
++    }
++    if (!status) list_add_tail( &private_namespaces, &ns->entry );
++    RtlReleaseSRWLockExclusive( &private_namespaces_lock );
++
++    if (status) HeapFree( GetProcessHeap(), 0, ns );
++    return status;
++}
++
+ /***********************************************************************
+- * Private namespaces need CreateBoundaryDescriptorW, which returns NULL here: they fail as a whole.
++ *           BasepAdjustObjectAttributesForPrivateNamespace   (kernelbase.@)
++ *
++ * Looks up "alias\name" in the private namespace with this alias.
++ */
++void WINAPI BasepAdjustObjectAttributesForPrivateNamespace( OBJECT_ATTRIBUTES *attr )
++{
++    UNICODE_STRING *name = attr->ObjectName;
++    struct private_namespace *ns;
++
++    if (!name || list_empty( &private_namespaces )) return;
++
++    RtlAcquireSRWLockShared( &private_namespaces_lock );
++    LIST_FOR_EACH_ENTRY( ns, &private_namespaces, struct private_namespace, entry )
++    {
++        USHORT len = ns->alias.Length;
++
++        if (name->Length <= len || name->Buffer[len / sizeof(WCHAR)] != '\\') continue;
++        if (!RtlPrefixUnicodeString( &ns->alias, name, TRUE )) continue;
++        len += sizeof(WCHAR);
++        name->Buffer += len / sizeof(WCHAR);
++        name->Length -= len;
++        name->MaximumLength -= len;
++        attr->RootDirectory = ns->handle;
++        break;
++    }
++    RtlReleaseSRWLockShared( &private_namespaces_lock );
++}
++
++/***********************************************************************
++ *           AddSIDToBoundaryDescriptor   (kernelbase.@)
+  */
+ BOOL WINAPI AddSIDToBoundaryDescriptor( HANDLE *boundary, PSID sid )
+ {
+-    SetLastError( ERROR_CALL_NOT_IMPLEMENTED );
+-    return FALSE;
++    return set_ntstatus( RtlAddSIDToBoundaryDescriptor( (OBJECT_BOUNDARY_DESCRIPTOR **)boundary, sid ));
+ }
+ 
++/***********************************************************************
++ *           DeleteBoundaryDescriptor   (kernelbase.@)
++ */
+ void WINAPI DeleteBoundaryDescriptor( HANDLE boundary )
+ {
++    RtlDeleteBoundaryDescriptor( boundary );
+ }
+ 
++/***********************************************************************
++ *           CreatePrivateNamespaceW   (kernelbase.@)
++ */
+ HANDLE WINAPI CreatePrivateNamespaceW( SECURITY_ATTRIBUTES *sa, void *boundary, const WCHAR *alias )
+ {
+-    SetLastError( ERROR_CALL_NOT_IMPLEMENTED );
+-    return NULL;
++    OBJECT_ATTRIBUTES attr;
++    UNICODE_STRING name;
++    NTSTATUS status;
++    HANDLE handle;
++
++    TRACE( "%p %p %s\n", sa, boundary, debugstr_w(alias) );
++
++    if (!set_ntstatus( get_private_namespace_name( boundary, TRUE, &name ))) return NULL;
++    InitializeObjectAttributes( &attr, &name, sa && sa->bInheritHandle ? OBJ_INHERIT : 0, 0,
++                                sa ? sa->lpSecurityDescriptor : NULL );
++    status = NtCreateDirectoryObject( &handle, DIRECTORY_ALL_ACCESS, &attr );
++    HeapFree( GetProcessHeap(), 0, name.Buffer );
++    if (!status && (status = add_private_namespace( handle, alias ))) NtClose( handle );
++    return set_ntstatus( status ) ? handle : NULL;
+ }
+ 
++/***********************************************************************
++ *           OpenPrivateNamespaceW   (kernelbase.@)
++ */
+ HANDLE WINAPI OpenPrivateNamespaceW( void *boundary, const WCHAR *alias )
+ {
+-    SetLastError( ERROR_CALL_NOT_IMPLEMENTED );
+-    return NULL;
++    OBJECT_ATTRIBUTES attr;
++    UNICODE_STRING name;
++    NTSTATUS status;
++    HANDLE handle;
++
++    TRACE( "%p %s\n", boundary, debugstr_w(alias) );
++
++    if (!set_ntstatus( get_private_namespace_name( boundary, FALSE, &name ))) return NULL;
++    InitializeObjectAttributes( &attr, &name, 0, 0, NULL );
++    status = NtOpenDirectoryObject( &handle, MAXIMUM_ALLOWED, &attr );
++    HeapFree( GetProcessHeap(), 0, name.Buffer );
++    if (status == STATUS_OBJECT_NAME_NOT_FOUND) status = STATUS_OBJECT_PATH_NOT_FOUND;
++    if (!status && (status = add_private_namespace( handle, alias ))) NtClose( handle );
++    return set_ntstatus( status ) ? handle : NULL;
+ }
+ 
++/***********************************************************************
++ *           ClosePrivateNamespace   (kernelbase.@)
++ */
+ BOOLEAN WINAPI ClosePrivateNamespace( HANDLE handle, ULONG flags )
+ {
+-    SetLastError( ERROR_INVALID_HANDLE );
+-    return FALSE;
++    struct private_namespace *ns;
++    BOOL found = FALSE;
++
++    TRACE( "%p %#lx\n", handle, flags );
++
++    RtlAcquireSRWLockExclusive( &private_namespaces_lock );
++    LIST_FOR_EACH_ENTRY( ns, &private_namespaces, struct private_namespace, entry )
++    {
++        if (!(found = (ns->handle == handle))) continue;
++        list_remove( &ns->entry );
++        break;
++    }
++    RtlReleaseSRWLockExclusive( &private_namespaces_lock );
++
++    if (!found) return set_ntstatus( STATUS_INVALID_HANDLE );
++    HeapFree( GetProcessHeap(), 0, ns );
++    /* others may still use it, but nobody can open it any more */
++    if (flags & PRIVATE_NAMESPACE_FLAG_DESTROY) NtMakeTemporaryObject( handle );
++    return set_ntstatus( NtClose( handle ));
+ }
+ 
+ /***********************************************************************
+--- a/dlls/kernelbase/sync.c
++++ b/dlls/kernelbase/sync.c
+@@ -100,6 +100,7 @@
+         RtlInitUnicodeString( nameW, name );
+         attr->ObjectName = nameW;
+         BaseGetNamedObjectDirectory( &attr->RootDirectory );
++        BasepAdjustObjectAttributesForPrivateNamespace( attr );
+     }
+ }
+ 
+@@ -116,6 +117,7 @@
+     RtlInitUnicodeString( nameW, name );
+     BaseGetNamedObjectDirectory( &dir );
+     InitializeObjectAttributes( attr, nameW, inherit ? OBJ_INHERIT : 0, dir, NULL );
++    BasepAdjustObjectAttributesForPrivateNamespace( attr );
+     return TRUE;
+ }
+ 
+--- a/dlls/ntdll/ntdll.spec
++++ b/dlls/ntdll/ntdll.spec
+@@ -507,11 +507,13 @@
+ # @ stub RtlAddCompoundAce
+ @ cdecl -arch=!i386 RtlAddFunctionTable(ptr long long)
+ @ stdcall -arch=!i386 RtlAddGrowableFunctionTable(ptr ptr long long long long)
++@ stdcall RtlAddIntegrityLabelToBoundaryDescriptor(ptr ptr)
+ @ stdcall RtlAddMandatoryAce(ptr long long long long ptr)
+ @ stdcall RtlAddProcessTrustLabelAce(ptr long long ptr long long)
+ # @ stub RtlAddRange
+ @ stdcall RtlAddRefActivationContext(ptr)
+ # @ stub RtlAddRefMemoryStream
++@ stdcall RtlAddSIDToBoundaryDescriptor(ptr ptr)
+ @ stdcall RtlAddVectoredContinueHandler(long ptr)
+ @ stdcall RtlAddVectoredExceptionHandler(long ptr)
+ @ stdcall RtlAddressInSectionTable(ptr long long)
+@@ -589,6 +591,7 @@
+ @ stdcall RtlCreateActivationContext(ptr ptr)
+ @ stub RtlCreateAndSetSD
+ @ stdcall RtlCreateAtomTable(long ptr)
++@ stdcall RtlCreateBoundaryDescriptor(ptr long)
+ # @ stub RtlCreateBootStatusDataFile
+ @ stdcall RtlCreateEnvironment(long ptr)
+ @ stdcall RtlCreateHeap(long ptr long long ptr ptr)
+@@ -624,6 +627,7 @@
+ @ stdcall RtlDeleteAce(ptr long)
+ @ stdcall RtlDeleteAtomFromAtomTable(ptr long)
+ @ stdcall RtlDeleteBarrier(ptr)
++@ stdcall RtlDeleteBoundaryDescriptor(ptr)
+ @ stdcall RtlDeleteCriticalSection(ptr)
+ @ stdcall -arch=!i386 RtlDeleteGrowableFunctionTable(ptr)
+ @ stdcall RtlDeleteElementGenericTable(ptr ptr)
+--- a/dlls/ntdll/sec.c
++++ b/dlls/ntdll/sec.c
+@@ -1945,3 +1945,83 @@
+ 
+     return STATUS_SUCCESS;
+ }
++
++static NTSTATUS add_boundary_entry( OBJECT_BOUNDARY_DESCRIPTOR **descr, BOUNDARY_ENTRY_TYPE type,
++                                    const void *data, ULONG len )
++{
++    ULONG size = sizeof(OBJECT_BOUNDARY_ENTRY) + len, pos = (*descr)->TotalSize;
++    OBJECT_BOUNDARY_DESCRIPTOR *new;
++    OBJECT_BOUNDARY_ENTRY *entry;
++
++    if (!(new = RtlReAllocateHeap( GetProcessHeap(), HEAP_ZERO_MEMORY, *descr, pos + ((size + 7) & ~7) )))
++        return STATUS_NO_MEMORY;
++    entry = (OBJECT_BOUNDARY_ENTRY *)((char *)new + pos);
++    entry->EntryType = type;
++    entry->EntrySize = size;
++    memcpy( entry + 1, data, len );
++    new->Items++;
++    new->TotalSize = pos + ((size + 7) & ~7);
++    *descr = new;
++    return STATUS_SUCCESS;
++}
++
++/******************************************************************************
++ * RtlCreateBoundaryDescriptor (NTDLL.@)
++ */
++OBJECT_BOUNDARY_DESCRIPTOR * WINAPI RtlCreateBoundaryDescriptor( UNICODE_STRING *name, ULONG flags )
++{
++    OBJECT_BOUNDARY_DESCRIPTOR *descr;
++
++    TRACE( "%s, %#lx\n", debugstr_us(name), flags );
++
++    if (!name || !name->Length || (flags & ~CREATE_BOUNDARY_DESCRIPTOR_ADD_APPCONTAINER_SID)) return NULL;
++    if (!(descr = RtlAllocateHeap( GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*descr) ))) return NULL;
++    descr->Version   = 1;
++    descr->TotalSize = sizeof(*descr);
++    descr->Flags     = flags;
++    if (add_boundary_entry( &descr, OBNS_Name, name->Buffer, name->Length ))
++    {
++        RtlFreeHeap( GetProcessHeap(), 0, descr );
++        return NULL;
++    }
++    return descr;
++}
++
++/******************************************************************************
++ * RtlDeleteBoundaryDescriptor (NTDLL.@)
++ */
++void WINAPI RtlDeleteBoundaryDescriptor( OBJECT_BOUNDARY_DESCRIPTOR *descr )
++{
++    TRACE( "%p\n", descr );
++    RtlFreeHeap( GetProcessHeap(), 0, descr );
++}
++
++/******************************************************************************
++ * RtlAddSIDToBoundaryDescriptor (NTDLL.@)
++ */
++NTSTATUS WINAPI RtlAddSIDToBoundaryDescriptor( OBJECT_BOUNDARY_DESCRIPTOR **descr, PSID sid )
++{
++    TRACE( "%p, %p\n", descr, sid );
++
++    if (!descr || !*descr || !sid || !RtlValidSid( sid )) return STATUS_INVALID_PARAMETER;
++    return add_boundary_entry( descr, OBNS_SID, sid, RtlLengthSid( sid ));
++}
++
++/******************************************************************************
++ * RtlAddIntegrityLabelToBoundaryDescriptor (NTDLL.@)
++ */
++NTSTATUS WINAPI RtlAddIntegrityLabelToBoundaryDescriptor( OBJECT_BOUNDARY_DESCRIPTOR **descr, PSID label )
++{
++    const OBJECT_BOUNDARY_ENTRY *entry;
++    ULONG pos;
++
++    TRACE( "%p, %p\n", descr, label );
++
++    if (!descr || !*descr || !label || !RtlValidSid( label )) return STATUS_INVALID_PARAMETER;
++    for (pos = sizeof(**descr); pos < (*descr)->TotalSize; pos += (entry->EntrySize + 7) & ~7)
++    {
++        entry = (const OBJECT_BOUNDARY_ENTRY *)((char *)*descr + pos);
++        if (entry->EntryType == OBNS_IL) return STATUS_DUPLICATE_OBJECTID;
++    }
++    return add_boundary_entry( descr, OBNS_IL, label, RtlLengthSid( label ));
++}
+--- a/include/winbase.h
++++ b/include/winbase.h
+@@ -1415,6 +1415,7 @@
+ WINBASEAPI ATOM        WINAPI AddAtomA(LPCSTR);
+ WINBASEAPI ATOM        WINAPI AddAtomW(LPCWSTR);
+ #define                       AddAtom WINELIB_NAME_AW(AddAtom)
++WINBASEAPI BOOL        WINAPI AddIntegrityLabelToBoundaryDescriptor(HANDLE*,PSID);
+ WINADVAPI  BOOL        WINAPI AddAuditAccessAce(PACL,DWORD,DWORD,PSID,BOOL,BOOL);
+ WINADVAPI  BOOL        WINAPI AddAuditAccessAceEx(PACL,DWORD,DWORD,DWORD,PSID,BOOL,BOOL);
+ WINADVAPI  BOOL        WINAPI AddConditionalAce(PACL,DWORD,DWORD,UCHAR,DWORD,PSID,PWCHAR,DWORD *);
+@@ -1546,6 +1547,9 @@
+ WINBASEAPI HANDLE      WINAPI CreateNamedPipeW(LPCWSTR,DWORD,DWORD,DWORD,DWORD,DWORD,DWORD,LPSECURITY_ATTRIBUTES);
+ #define                       CreateNamedPipe WINELIB_NAME_AW(CreateNamedPipe)
+ WINBASEAPI BOOL        WINAPI CreatePipe(PHANDLE,PHANDLE,LPSECURITY_ATTRIBUTES,DWORD);
++WINBASEAPI HANDLE      WINAPI CreatePrivateNamespaceA(LPSECURITY_ATTRIBUTES,LPVOID,LPCSTR);
++                           /* CreatePrivateNamespaceW is in namespaceapi.h */
++#define                       CreatePrivateNamespace WINELIB_NAME_AW(CreatePrivateNamespace)
+ WINADVAPI  BOOL        WINAPI CreatePrivateObjectSecurity(PSECURITY_DESCRIPTOR,PSECURITY_DESCRIPTOR,PSECURITY_DESCRIPTOR*,BOOL,HANDLE,PGENERIC_MAPPING);
+ WINADVAPI  BOOL        WINAPI CreatePrivateObjectSecurityEx(PSECURITY_DESCRIPTOR,PSECURITY_DESCRIPTOR,PSECURITY_DESCRIPTOR*,GUID*,BOOL,ULONG,HANDLE,PGENERIC_MAPPING);
+ WINADVAPI  BOOL        WINAPI CreatePrivateObjectSecurityWithMultipleInheritance(PSECURITY_DESCRIPTOR,PSECURITY_DESCRIPTOR,PSECURITY_DESCRIPTOR*,GUID**,ULONG,BOOL,ULONG,HANDLE,PGENERIC_MAPPING);
+@@ -2160,6 +2164,9 @@
+ WINBASEAPI HANDLE      WINAPI OpenMutexA(DWORD,BOOL,LPCSTR);
+ WINBASEAPI HANDLE      WINAPI OpenMutexW(DWORD,BOOL,LPCWSTR);
+ #define                       OpenMutex WINELIB_NAME_AW(OpenMutex)
++WINBASEAPI HANDLE      WINAPI OpenPrivateNamespaceA(LPVOID,LPCSTR);
++                           /* OpenPrivateNamespaceW is in namespaceapi.h */
++#define                       OpenPrivateNamespace WINELIB_NAME_AW(OpenPrivateNamespace)
+ WINBASEAPI HANDLE      WINAPI OpenSemaphoreA(DWORD,BOOL,LPCSTR);
+ WINBASEAPI HANDLE      WINAPI OpenSemaphoreW(DWORD,BOOL,LPCWSTR);
+ #define                       OpenSemaphore WINELIB_NAME_AW(OpenSemaphore)
+--- a/include/winternl.h
++++ b/include/winternl.h
+@@ -2743,6 +2743,19 @@
+     } DUMMYUNIONNAME;
+ } OBJECT_BOUNDARY_DESCRIPTOR, *POBJECT_BOUNDARY_DESCRIPTOR;
+ 
++typedef enum _BOUNDARY_ENTRY_TYPE {
++    OBNS_Invalid,
++    OBNS_Name,
++    OBNS_SID,
++    OBNS_IL
++} BOUNDARY_ENTRY_TYPE;
++
++/* follows the descriptor, each entry starts at a multiple of 8 bytes */
++typedef struct _OBJECT_BOUNDARY_ENTRY {
++    BOUNDARY_ENTRY_TYPE EntryType;
++    ULONG EntrySize;
++} OBJECT_BOUNDARY_ENTRY, *POBJECT_BOUNDARY_ENTRY;
++
+ typedef struct _OBJECT_NAME_INFORMATION {
+     UNICODE_STRING Name;
+ } OBJECT_NAME_INFORMATION, *POBJECT_NAME_INFORMATION;
+@@ -5061,9 +5074,11 @@
+ NTSYSAPI NTSTATUS  WINAPI RtlAddAuditAccessAce(PACL,DWORD,DWORD,PSID,BOOL,BOOL);
+ NTSYSAPI NTSTATUS  WINAPI RtlAddAuditAccessAceEx(PACL,DWORD,DWORD,DWORD,PSID,BOOL,BOOL);
+ NTSYSAPI NTSTATUS  WINAPI RtlAddAuditAccessObjectAce(PACL,DWORD,DWORD,DWORD,GUID*,GUID*,PSID,BOOL,BOOL);
++NTSYSAPI NTSTATUS  WINAPI RtlAddIntegrityLabelToBoundaryDescriptor(OBJECT_BOUNDARY_DESCRIPTOR**,PSID);
+ NTSYSAPI NTSTATUS  WINAPI RtlAddMandatoryAce(PACL,DWORD,DWORD,DWORD,DWORD,PSID);
+ NTSYSAPI NTSTATUS  WINAPI RtlAddProcessTrustLabelAce(PACL,DWORD,DWORD,PSID,DWORD,DWORD);
+ NTSYSAPI void      WINAPI RtlAddRefActivationContext(struct _ACTIVATION_CONTEXT *);
++NTSYSAPI NTSTATUS  WINAPI RtlAddSIDToBoundaryDescriptor(OBJECT_BOUNDARY_DESCRIPTOR**,PSID);
+ NTSYSAPI PVOID     WINAPI RtlAddVectoredContinueHandler(ULONG,PVECTORED_EXCEPTION_HANDLER);
+ NTSYSAPI PVOID     WINAPI RtlAddVectoredExceptionHandler(ULONG,PVECTORED_EXCEPTION_HANDLER);
+ NTSYSAPI PVOID     WINAPI RtlAddressInSectionTable(const IMAGE_NT_HEADERS*,HMODULE,DWORD);
+@@ -5105,6 +5120,7 @@
+ NTSYSAPI NTSTATUS  WINAPI RtlCreateAcl(PACL,DWORD,DWORD);
+ NTSYSAPI NTSTATUS  WINAPI RtlCreateActivationContext(struct _ACTIVATION_CONTEXT **,const void*);
+ NTSYSAPI NTSTATUS  WINAPI RtlCreateAtomTable(ULONG,RTL_ATOM_TABLE*);
++NTSYSAPI OBJECT_BOUNDARY_DESCRIPTOR * WINAPI RtlCreateBoundaryDescriptor(UNICODE_STRING*,ULONG);
+ NTSYSAPI NTSTATUS  WINAPI RtlCreateEnvironment(BOOLEAN, PWSTR*);
+ NTSYSAPI HANDLE    WINAPI RtlCreateHeap(ULONG,PVOID,SIZE_T,SIZE_T,PVOID,PRTL_HEAP_PARAMETERS);
+ NTSYSAPI NTSTATUS  WINAPI RtlCreateProcessParameters(RTL_USER_PROCESS_PARAMETERS**,const UNICODE_STRING*,const UNICODE_STRING*,const UNICODE_STRING*,const UNICODE_STRING*,PWSTR,const UNICODE_STRING*,const UNICODE_STRING*,const UNICODE_STRING*,const UNICODE_STRING*);
+@@ -5129,6 +5145,7 @@
+ NTSYSAPI NTSTATUS  WINAPI RtlDefaultNpAcl(PACL*);
+ NTSYSAPI NTSTATUS  WINAPI RtlDeleteAce(PACL,DWORD);
+ NTSYSAPI NTSTATUS  WINAPI RtlDeleteAtomFromAtomTable(RTL_ATOM_TABLE,RTL_ATOM);
++NTSYSAPI void      WINAPI RtlDeleteBoundaryDescriptor(OBJECT_BOUNDARY_DESCRIPTOR*);
+ NTSYSAPI void      WINAPI RtlDeleteBarrier(RTL_BARRIER*);
+ NTSYSAPI NTSTATUS  WINAPI RtlDeleteCriticalSection(RTL_CRITICAL_SECTION *);
+ NTSYSAPI NTSTATUS  WINAPI RtlDeleteRegistryValue(ULONG, PCWSTR, PCWSTR);
+--- a/server/directory.c
++++ b/server/directory.c
+@@ -97,6 +97,7 @@
+ static bool directory_init( struct object *obj, const void *init_data );
+ static struct object *directory_lookup_name( struct object *obj, struct unicode_str *name,
+                                              unsigned int attr, struct object *root );
++static int directory_close_handle( struct object *obj, struct process *process, obj_handle_t handle );
+ static void directory_destroy( struct object *obj );
+ 
+ static const struct object_ops directory_ops =
+@@ -106,11 +107,13 @@
+     .dump        = directory_dump,
+     .init        = directory_init,
+     .lookup_name = directory_lookup_name,
++    .close_handle = directory_close_handle,
+     .destroy     = directory_destroy,
+ };
+ 
+ static struct directory *root_directory;
+ static struct directory *dir_objtype;
++static struct directory *dir_namespaces;  /* private namespaces, see CreatePrivateNamespaceW */
+ 
+ 
+ static struct type_descr *types[] =
+@@ -227,6 +230,20 @@
+     return 1;
+ }
+ 
++/* take away the name of a private namespace; what is in it stays, but the namespace can't be found any more */
++void unlink_private_namespace( struct object *obj )
++{
++    if (obj->ops != &directory_ops || !obj->name) return;
++    if (obj->name->parent == &dir_namespaces->obj) unlink_named_object( obj );
++}
++
++static int directory_close_handle( struct object *obj, struct process *process, obj_handle_t handle )
++{
++    /* objects that are still in use keep a namespace alive, but on Windows it's gone with its last handle */
++    if (obj->handle_count == 1) unlink_private_namespace( obj );
++    return 1;  /* ok to close */
++}
++
+ static void directory_destroy( struct object *obj )
+ {
+     struct directory *dir = (struct directory *)obj;
+@@ -348,12 +365,14 @@
+     static const WCHAR dir_objtypeW[] = {'O','b','j','e','c','t','T','y','p','e','s'};
+     static const WCHAR dir_kernelW[] = {'K','e','r','n','e','l','O','b','j','e','c','t','s'};
+     static const WCHAR dir_nlsW[] = {'N','L','S'};
++    static const WCHAR dir_namespacesW[] = {'_','_','w','i','n','e','_','n','a','m','e','s','p','a','c','e','s'};
+     static const struct unicode_str dir_global_str = {dir_globalW, sizeof(dir_globalW)};
+     static const struct unicode_str dir_driver_str = {dir_driverW, sizeof(dir_driverW)};
+     static const struct unicode_str dir_device_str = {dir_deviceW, sizeof(dir_deviceW)};
+     static const struct unicode_str dir_objtype_str = {dir_objtypeW, sizeof(dir_objtypeW)};
+     static const struct unicode_str dir_kernel_str = {dir_kernelW, sizeof(dir_kernelW)};
+     static const struct unicode_str dir_nls_str = {dir_nlsW, sizeof(dir_nlsW)};
++    static const struct unicode_str dir_namespaces_str = {dir_namespacesW, sizeof(dir_namespacesW)};
+ 
+     /* symlinks */
+     static const WCHAR link_dosdevW[] = {'D','o','s','D','e','v','i','c','e','s'};
+@@ -439,6 +458,7 @@
+     dir_kernel     = create_directory( &root_directory->obj, dir_kernel_str, OBJ_PERMANENT, HASH_SIZE, NULL );
+     dir_global     = create_directory( &root_directory->obj, dir_global_str, OBJ_PERMANENT, HASH_SIZE, NULL );
+     dir_nls        = create_directory( &root_directory->obj, dir_nls_str, OBJ_PERMANENT, HASH_SIZE, NULL );
++    dir_namespaces = create_directory( &root_directory->obj, dir_namespaces_str, OBJ_PERMANENT, HASH_SIZE, NULL );
+ 
+     /* devices */
+     named_pipe_device = create_named_pipe_device( &dir_device->obj, named_pipe_str, OBJ_PERMANENT, NULL );
+@@ -501,6 +521,7 @@
+     release_object( dir_objtype );
+     release_object( dir_kernel );
+     release_object( dir_nls );
++    release_object( dir_namespaces );
+     release_object( dir_global );
+ }
+ 
+--- a/server/handle.c
++++ b/server/handle.c
+@@ -930,6 +930,7 @@
+         make_object_temporary( obj );
+         release_object( obj );
+     }
++    else if (!req->permanent) unlink_private_namespace( obj );  /* ClosePrivateNamespace destroys it this way */
+     release_object( obj );
+ }
+ 
+--- a/server/object.h
++++ b/server/object.h
+@@ -336,6 +336,7 @@
+ extern struct object *get_root_directory(void);
+ extern struct object *get_directory_obj( struct process *process, obj_handle_t handle );
+ extern int directory_link_name( struct object *obj, struct object_name *name, struct object *parent );
++extern void unlink_private_namespace( struct object *obj );
+ extern void init_directories( struct fd *intl_fd );
+ 
+ /* thread functions */

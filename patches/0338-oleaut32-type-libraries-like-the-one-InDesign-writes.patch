@@ -1,0 +1,195 @@
+oleaut32: Read and write type libraries like InDesign's correctly.
+
+InDesign writes its type library itself, at its first start. Programs in C# or Visual Basic read it to control InDesign.
+
+- GetTypeAttr took the number of functions from the size of the function table. In a library written here the size included the
+  seven functions of IDispatch, although a dispatch interface that isn't dual doesn't inherit them. So the last seven
+  couldn't be read, and C#'s "dynamic" gives up at the first error. The functions are counted now, and the size is written as
+  on Windows. That was also the reason of two known problems in Wine's tests, about 32-bit libraries in a 64-bit program.
+- Numbers of eight bytes (double, currency, date, 64 bits) as default values or constants couldn't be written: the function
+  that has one was unreadable afterwards. Four types of InDesign were hit, Spread is one of them.
+- True as a default value came back as 255 instead of -1.
+- Libraries that earlier versions wrote can be read: a value that is missing there is empty.
+
+Tests: tests/oleaut32/{typefuncs,mktlb}.c. InDesign's library, 666 types: the functions, their parameters and default values are
+the ones that Windows has. A library with defaults of all simple types and with plain and dual interfaces: Windows reads what
+is written here, and the other way round. 345 libraries of a Windows 11 PC: only one is read differently than before, a type
+without functions in Word's library that has ten.
+
+--- a/dlls/oleaut32/typelib.c
++++ b/dlls/oleaut32/typelib.c
+@@ -2207,6 +2207,10 @@
+ 
+     TRACE_(typelib)("\n");
+ 
++    if(offset == -1) { /* written by Wine for a value it couldn't store */
++        V_VT(pVar) = VT_EMPTY;
++        return;
++    }
+     if(offset <0) { /* data are packed in here */
+         V_VT(pVar) = (offset & 0x7c000000 )>> 26;
+         V_I4(pVar) = offset & 0x3ffffff;
+@@ -5765,6 +5769,36 @@
+     return ref;
+ }
+ 
++/* The type that an interface inherits functions from, S_FALSE if there's none. A dispatch interface that isn't dual has IDispatch
++ * as its base in name only. */
++static HRESULT get_inherited_type( ITypeInfoImpl *info, ITypeInfo **base )
++{
++    HRESULT hr;
++
++    *base = NULL;
++    if (!info->impltypes) return S_FALSE;
++    if (FAILED(hr = ITypeInfo_GetRefTypeInfo( (ITypeInfo *)&info->ITypeInfo2_iface, info->impltypes[0].hRef, base ))) return hr;
++    if (info->typeattr.typekind != TKIND_DISPATCH || (info->typeattr.wTypeFlags & TYPEFLAG_FDUAL) ||
++        !IsEqualGUID( TLB_get_guidref( impl_from_ITypeInfo( *base )->guid ), &IID_IDispatch )) return S_OK;
++    ITypeInfo_Release( *base );
++    *base = NULL;
++    return S_FALSE;
++}
++
++/* counts the functions that GetFuncDesc finds, with the inherited ones; fails if an inherited type isn't available */
++static BOOL count_dispatch_funcs( ITypeInfoImpl *info, UINT *count )
++{
++    ITypeInfo *base;
++    HRESULT hr;
++    BOOL ret;
++
++    *count += info->typeattr.cFuncs;
++    if ((hr = get_inherited_type( info, &base )) != S_OK) return SUCCEEDED(hr);
++    ret = count_dispatch_funcs( impl_from_ITypeInfo( base ), count );
++    ITypeInfo_Release( base );
++    return ret;
++}
++
+ static HRESULT WINAPI ITypeInfo_fnGetTypeAttr( ITypeInfo2 *iface,
+         LPTYPEATTR  *ppTypeAttr)
+ {
+@@ -5788,8 +5822,12 @@
+         TLB_CopyTypeDesc(&(*ppTypeAttr)->tdescAlias, This->tdescAlias, *ppTypeAttr + 1);
+ 
+     if((*ppTypeAttr)->typekind == TKIND_DISPATCH) {
+-        /* This should include all the inherited funcs */
+-        (*ppTypeAttr)->cFuncs = (*ppTypeAttr)->cbSizeVft / This->pTypeLib->ptr_size;
++        UINT count = 0;
++
++        /* This should include all the inherited funcs. The size of the vtable isn't a good source for the number: LayOut
++         * counted IDispatch's functions in, also when the type doesn't inherit them, and there are files with that. */
++        if (!count_dispatch_funcs( This, &count )) count = (*ppTypeAttr)->cbSizeVft / This->pTypeLib->ptr_size;
++        (*ppTypeAttr)->cFuncs = count;
+         /* This is always the size of IDispatch's vtbl */
+         (*ppTypeAttr)->cbSizeVft = sizeof(IDispatchVtbl);
+         (*ppTypeAttr)->wTypeFlags &= ~TYPEFLAG_FOLEAUTOMATION;
+@@ -5976,6 +6014,7 @@
+     UINT index, const TLBFuncDesc **ppFuncDesc, UINT *funcs, UINT *hrefoffset)
+ {
+     ITypeInfoImpl *This = impl_from_ITypeInfo(iface);
++    ITypeInfo *pSubTypeInfo;
+     HRESULT hr;
+     UINT implemented_funcs = 0;
+ 
+@@ -5984,15 +6023,13 @@
+     else
+         *hrefoffset = DISPATCH_HREF_OFFSET;
+ 
+-    if(This->impltypes)
++    hr = get_inherited_type(This, &pSubTypeInfo);
++    if (FAILED(hr))
++        return hr;
++    if (hr == S_OK)
+     {
+-        ITypeInfo *pSubTypeInfo;
+         UINT sub_funcs;
+ 
+-        hr = ITypeInfo_GetRefTypeInfo(iface, This->impltypes[0].hRef, &pSubTypeInfo);
+-        if (FAILED(hr))
+-            return hr;
+-
+         hr = ITypeInfoImpl_GetInternalDispatchFuncDesc(pSubTypeInfo,
+                                                        index,
+                                                        ppFuncDesc,
+@@ -9366,10 +9403,10 @@
+         /* fall through */
+     case VT_I1:
+     case VT_UI1:
+-    case VT_BOOL:
+         if(!mask)
+             mask = 0xff;
+         /* fall through */
++    case VT_BOOL:
+     case VT_I2:
+     case VT_UI2:
+         if(!mask)
+@@ -9406,6 +9443,25 @@
+         return ret;
+     }
+ 
++    case VT_R8:
++    case VT_CY:
++    case VT_DATE:
++    case VT_I8:
++    case VT_UI8: {
++        const int len = sizeof(unsigned short) * 2 + sizeof(LONGLONG);
++        unsigned short *data;
++
++        file->custdata_seg.data = realloc(file->custdata_seg.data, file->custdata_seg.len + len);
++        data = (unsigned short *)((char *)file->custdata_seg.data + file->custdata_seg.len);
++        file->custdata_seg.len += len;
++
++        data[0] = V_VT(value);
++        memcpy(&data[1], &V_I8(&v), sizeof(LONGLONG));
++        data[5] = 0x5757;
++
++        return ret;
++    }
++
+     case VT_BSTR: {
+         int mb_len = WideCharToMultiByte(CP_ACP, 0, V_BSTR(&v), SysStringLen(V_BSTR(&v)), NULL, 0, NULL, NULL );
+         int i, len = (6 + mb_len + 3) & ~0x3;
+@@ -9946,10 +10002,15 @@
+             else
+                 base->datatype1 = -1;
+         }else{
+-            if(info->typeattr.cImplTypes > 0)
+-                base->datatype1 = info->impltypes[0].hRef;
+-            else
++            ITypeInfo *inherited = NULL;
++
++            if(!info->typeattr.cImplTypes ||
++                    (info->typeattr.typekind == TKIND_DISPATCH && get_inherited_type(info, &inherited) == S_FALSE))
+                 base->datatype1 = -1;
++            else
++                base->datatype1 = info->impltypes[0].hRef;
++            if(inherited)
++                ITypeInfo_Release(inherited);
+         }
+         base->datatype2 = index; /* FIXME: i think there's more here */
+         base->res18 = 0;
+@@ -11179,7 +11240,7 @@
+             hres = S_OK;
+         } else
+             return hres;
+-    } else if (This->typeattr.typekind == TKIND_DISPATCH)
++    } else if (This->typeattr.typekind == TKIND_DISPATCH && (This->typeattr.wTypeFlags & TYPEFLAG_FDUAL))
+         This->typeattr.cbSizeVft = 7 * This->pTypeLib->ptr_size;
+     else
+         This->typeattr.cbSizeVft = 0;
+--- a/dlls/oleaut32/tests/typelib.c
++++ b/dlls/oleaut32/tests/typelib.c
+@@ -3200,7 +3200,6 @@
+     ok(hres == S_OK, "got %08lx\n", hres);
+     ok(typeattr->cbSizeInstance == ptr_size, "cbSizeInstance = %ld\n", typeattr->cbSizeInstance);
+     ok(typeattr->typekind == TKIND_DISPATCH, "typekind = %d\n", typeattr->typekind);
+-    todo_wine_if(sys != native_sys)
+     ok(typeattr->cFuncs == 8, "cFuncs = %d\n", typeattr->cFuncs);
+     ok(typeattr->cVars == 0, "cVars = %d\n", typeattr->cVars);
+     ok(typeattr->cImplTypes == 1, "cImplTypes = %d\n", typeattr->cImplTypes);
+@@ -4123,7 +4122,6 @@
+     ok(hres == S_OK, "got %08lx\n", hres);
+     ok(typeattr->cbSizeInstance == sizeof(void*), "cbSizeInstance = %ld\n", typeattr->cbSizeInstance);
+     ok(typeattr->typekind == TKIND_DISPATCH, "typekind = %d\n", typeattr->typekind);
+-    todo_wine_if(sys != native_sys)
+     ok(typeattr->cFuncs == 8, "cFuncs = %d\n", typeattr->cFuncs);
+     ok(typeattr->cVars == 0, "cVars = %d\n", typeattr->cVars);
+     ok(typeattr->cImplTypes == 1, "cImplTypes = %d\n", typeattr->cImplTypes);
