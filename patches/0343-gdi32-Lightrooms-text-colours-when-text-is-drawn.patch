@@ -1,0 +1,55 @@
+gdi32: Adapt Lightroom's text colours when text is drawn, not when they are set.
+
+In a dark palette, patch 0306 turns the black that Lightroom sets for text into the colour of button text. It did that in
+SetTextColor, but black and white are also set to copy a monochrome picture: DrawState draws the text of a greyed-out control
+that way. The changed colour was mixed with the picture, and "Add to Stack", "Remove" and other greyed-out texts were dark
+olive on dark grey, next to invisible.
+
+- The colour is looked at when text is drawn, and GetTextColor says what the program has set.
+- Text of a program that never set a colour, which is black too, can be read as well: the titles of the groups in Lightroom's
+  preferences were black.
+
+Only in lightroom.exe, like patch 0306.
+
+Test: tests/misc/greytext.c under the name lightroom.exe.
+
+--- a/dlls/gdi32/dc.c
++++ b/dlls/gdi32/dc.c
+@@ -895,7 +895,6 @@
+     DC_ATTR *dc_attr;
+     COLORREF ret;
+ 
+-    color = get_dark_dialog_text( hdc, color );
+     if (is_meta_dc( hdc )) return METADC_SetTextColor( hdc, color );
+     if (!(dc_attr = get_dc_attr( hdc ))) return CLR_INVALID;
+     if (dc_attr->emf && !EMFDC_SetTextColor( dc_attr, color )) return CLR_INVALID;
+@@ -2074,6 +2073,8 @@
+     return RGB( GetRValue( face ) + 9, GetGValue( face ) + 9, GetBValue( face ) + 9 );
+ }
+ 
++/* Called when text is drawn, not when its colour is set: black and white are also set to copy a monochrome mask, for
++ * example the text of a greyed-out control in DrawState. */
+ COLORREF get_dark_dialog_text( HDC hdc, COLORREF color )
+ {
+     WCHAR name[32];
+--- a/dlls/gdi32/text.c
++++ b/dlls/gdi32/text.c
+@@ -958,6 +958,7 @@
+ {
+     WORD *glyphs = NULL;
+     DC_ATTR *dc_attr;
++    COLORREF color;
+     BOOL ret;
+ 
+     if (count > INT_MAX) return FALSE;
+@@ -990,7 +991,10 @@
+         }
+     }
+ 
++    color = dc_attr->text_color;
++    dc_attr->text_color = get_dark_dialog_text( hdc, color );
+     ret = NtGdiExtTextOutW( hdc, x, y, flags, rect, str, count, dx, 0 );
++    dc_attr->text_color = color;
+ 
+     HeapFree( GetProcessHeap(), 0, glyphs );
+     return ret;

@@ -1,0 +1,40 @@
+user32: Emboss greyed-out text only where it can be read.
+
+An embossed text is drawn twice, one pixel apart: in a highlight that is lighter than the dialog, and in a shadow that is
+darker. With a palette whose highlight and shadow lie on the same side of the dialog's colour, the text is only smeared. In a
+light palette with dark lines it was two times nearly black, so a control that was switched off looked switched on.
+
+Draw it once in the grey text colour then, as patch 0176 does where neither colour stands out. Wine's own colours and those
+of Windows keep the embossed text.
+
+Test: tests/misc/greytext.c.
+
+--- a/dlls/user32/uitools.c
++++ b/dlls/user32/uitools.c
+@@ -730,6 +730,16 @@
+     return (max( a, b ) + 0.05) / (min( a, b ) + 0.05);
+ }
+ 
++/* An embossed image needs a highlight lighter than the face and a shadow darker than it, and one of them clearly. In a
++ * dark palette both are lighter, in one with dark lines both are darker: the image is only smeared then. */
++static BOOL can_emboss(void)
++{
++    double face = sys_color_luminance( COLOR_BTNFACE );
++
++    if (sys_color_luminance( COLOR_3DHILIGHT ) < face || sys_color_luminance( COLOR_3DSHADOW ) > face) return FALSE;
++    return sys_color_contrast_on_face( COLOR_3DHILIGHT ) >= 2.0 || sys_color_contrast_on_face( COLOR_3DSHADOW ) >= 2.0;
++}
++
+ static BOOL sys_color_readable_on_face( int index )
+ {
+     return sys_color_contrast_on_face( index ) >= 3.0;
+@@ -1813,8 +1823,7 @@
+      * an empty button. When neither emboss color reaches 2:1 against the face, draw the image once in COLOR_GRAYTEXT,
+      * the color Windows' themed controls give disabled text. Classic palettes keep their emboss exactly as before:
+      * Wine's default shadow is 2.3:1 and Windows' classic one about 2.7:1. The palette is not changed (see patch 114). */
+-    flat_disabled = (flags & DSS_DISABLED) && sys_color_contrast_on_face( COLOR_3DHILIGHT ) < 2.0 &&
+-                    sys_color_contrast_on_face( COLOR_3DSHADOW ) < 2.0;
++    flat_disabled = (flags & DSS_DISABLED) && !can_emboss();
+ 
+     if ((flags & DSS_DISABLED) && !flat_disabled)
+        hbrtmp = GetSysColorBrush(COLOR_3DHILIGHT);
