@@ -16,7 +16,7 @@ AI was used as a tool to build it, and we say so plainly: see [Why this exists](
 **See it in action:** [a short showreel (1:24)](https://youtu.be/3Vbzt4cGSQQ), made entirely in these apps on
 Linux, from the painting to the final export.
 
-> **Still early (0.9.0).** LinDobe is built and tested day to day on one Arch-based laptop (CachyOS, NVIDIA RTX
+> **Still early (0.9.1).** LinDobe is built and tested day to day on one Arch-based laptop (CachyOS, NVIDIA RTX
 > 4070). The installer also runs on Fedora, Ubuntu, Debian, Linux Mint, openSUSE and others, but those have had less
 > real-world use. If you try it, please tell us how it went, good or bad: it really helps.
 
@@ -97,8 +97,8 @@ Details for each app, and the known problems: [docs/STATUS.md](docs/STATUS.md).
 - **Arch Linux, CachyOS, EndeavourOS, Manjaro, Garuda:** download the package and install it, on the platform LinDobe is developed on:
 
   ```sh
-  curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.9.0/lindobe-0.9.0-1-x86_64.pkg.tar.zst
-  sudo pacman -U lindobe-0.9.0-1-x86_64.pkg.tar.zst
+  curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.9.1/lindobe-0.9.1-1-x86_64.pkg.tar.zst
+  sudo pacman -U lindobe-0.9.1-1-x86_64.pkg.tar.zst
   lindobe setup
   ```
 
