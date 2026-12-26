@@ -15,7 +15,7 @@ doesn't have to be open, your tool can start it.
 | An EXE made with C or C++ | Nothing |
 | VBScript | Nothing: `lindobe pipe cscript //nologo script.vbs` |
 | Visual Basic 6 | Microsoft's runtime, the file `msvbvm60.dll`. Copy it from `C:\Windows\SysWOW64` of a Windows PC to the folder of your EXE. If your tool uses `.ocx` files, register them as on Windows: `lindobe run regsvr32 file.ocx` |
-| C# or VB.NET | Microsoft's .NET Framework 4.8, see below, and a LinDobe newer than 0.9.0 |
+| C# or VB.NET | Microsoft's .NET Framework 4.8, see below, and LinDobe 0.9.1 or newer |
 
 We tested all of these with InDesign 2027: open a document, write text into it, run a script, close it. Photoshop and
 Illustrator can be controlled in the same way (`Photoshop.Application`, `Illustrator.Application`).

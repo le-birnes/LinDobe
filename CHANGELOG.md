@@ -1,15 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.9.1 - 2026-12-26
 
-- **C# and VB.NET programs can control the Adobe apps from outside.** That needs Microsoft's own .NET Framework, which ended with an error at its start until now. The new page [Control the apps with your own program](docs/OWN-TOOLS.md) shows how to install it, and what programs in other languages need, Visual Basic 6 for example (patch 0337).
-- **Lightroom Classic's panorama and HDR windows take every click.** After you had worked in another window and came back, none of their buttons reacted, not even Cancel, until you clicked the Boundary Warp slider. In the dark look, their buttons for the projection and the deghost amount are dark now; they were white with white text. Contributed (#242, patches 0341 and 0342).
 - **A click beside Lightroom Classic's "What's New" no longer hides it.** The dark layer behind it came to the front, and nothing in the program reacted any more. On KDE, dialogs also keep the keyboard now when you click the window behind them, for example in Acrobat. Esc and Enter did nothing before (patch 0345).
 - **Windows behave better on GNOME and Cinnamon.** The programs aren't minimized any more while you are on another workspace. On GNOME, windows open where the program wants them, not lower by the height of the title bar, and they get their size back when you leave full screen (patches 0346 to 0348).
+- **Lightroom Classic's panorama and HDR windows take every click.** After you had worked in another window and came back, none of their buttons reacted, not even Cancel, until you clicked the Boundary Warp slider. In the dark look, their buttons for the projection and the deghost amount are dark now; they were white with white text. Contributed (#242, patches 0341 and 0342).
 - **Greyed-out texts in Lightroom Classic's windows can be read in the dark look.** "Add to Stack" in the export window was nearly invisible, for example, and the titles of the groups in its preferences were black (patches 0343 and 0344).
-- **Lightroom Classic's map works in native Wayland mode.** It stayed black. This only concerns you if you switched Wine to its Wayland driver yourself, and you have to start Lightroom Classic with LinDobe's menu entry or `lindobe lightroomclassic`. Contributed (#241).
+- **C# and VB.NET programs can control the Adobe apps from outside.** That needs Microsoft's own .NET Framework, which ended with an error at its start until now. The new page [Control the apps with your own program](docs/OWN-TOOLS.md) shows how to install it, and what programs in other languages need, Visual Basic 6 for example (patch 0337).
 - **InDesign describes all of its commands to other programs.** It does that in a file it writes at its first start. Some parts couldn't be read from there, spreads and master spreads for example (patch 0338).
 - **Some programs made with Visual Basic 6 no longer crash at their start,** such as PhotoDemon (patch 0339).
+- **Lightroom Classic's map works in native Wayland mode.** It stayed black. This only concerns you if you switched Wine to its Wayland driver yourself, and you have to start Lightroom Classic with LinDobe's menu entry or `lindobe lightroomclassic`. Contributed (#241).
 
 ## 0.9.0 - 2026-12-26
 
