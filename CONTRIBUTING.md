@@ -1,12 +1,13 @@
 # Contributing to LinDobe
 
-Thank you for helping. LinDobe is tested on one machine so far; every report from other
-hardware is valuable, positive or negative.
+Thank you for helping. Day to day, LinDobe is tested on one laptop with NVIDIA and Intel graphics. Every
+report from other hardware is valuable, good or bad, and AMD is what we need most
+([#224](../../issues/224)).
 
 ## Testing and reporting
 
 - **Works for you?** Open a [compatibility report](../../issues/new?template=compatibility.yml)
-  with your distribution, GPU and what you tried. "Photoshop 27.10 works on Fedora 42 with
+  with your distribution, GPU and what you tried. "Photoshop 2027 works on Fedora 44 with
   an RX 7800 XT" is a useful report.
 - **Something broke?** Run `lindobe report`. It asks what you were doing (for example
   "opened a 200 MB .ai file, the system froze"), collects the details with personal data
@@ -34,12 +35,17 @@ anything copied from your Adobe account.
 `scripts/build-wine.sh` rebuilds from a clean tree with all patches. CI checks that
 every patch still applies to Wine 11.20.
 
-## Upstreaming
+## AI tools
 
-Most LinDobe patches are general Wine fixes. Getting them into WineHQ
-(<https://gitlab.winehq.org/wine/wine>) helps every Wine user and shrinks this patch set.
-Upstream wants Wine-style tests in `dlls/*/tests`; converting our tests to that form is a
-great first contribution.
+You can use them here: LinDobe itself is built with a lot of help from Claude, an AI coding assistant. Say so in the
+pull request, and only send what you have tried in the real app and can explain.
+
+## Wine itself
+
+Many of these patches are general Wine fixes. WineHQ doesn't accept AI-written code, though, and most of ours is
+written with AI help, so please don't submit these patches there. What does help every Wine user is a fix that you
+wrote yourself: send that to [WineHQ](https://gitlab.winehq.org/wine/wine) and tell us. Once it's in Wine, we can
+drop our own patch.
 
 ## Ground rules
 

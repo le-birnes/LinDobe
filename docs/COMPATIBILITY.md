@@ -58,16 +58,20 @@ H.264/HEVC) work through nvidia-libs.
 Results from other people's machines. Thank you! Add yours with a
 [compatibility report](../../../issues/new?template=compatibility.yml).
 
-| Report | Distribution | Hardware | Desktop | Apps | Result |
+| Report | Distribution, how it was installed | Hardware | Desktop | Apps | Result |
 |---|---|---|---|---|---|
-| [#2](../../../issues/2) | Linux Mint 22.3 (kernel 7.0, built from source) | i7-12700H, 16 GB, Iris Xe + RTX 4060 Laptop, NVIDIA 595.91 | Cinnamon 6.6, X11 | Illustrator 2026 | works well. The Creative Cloud web installer showed a white window (the offline installer worked); high memory use with 16 GB RAM and no swap, one freeze (being investigated); Creative Cloud's close button does not quit it (File > Exit does) |
-| [#2](../../../issues/2#issuecomment-6056733418) (NickPittas) | Arch-based (Omarchy), kernel 7.2.5 | RTX 4090, NVIDIA 610.57.04 | Wayland | Creative Cloud web installer 2.14.0.82 | white window; NickPittas traced it to three missing browser features in Wine (fix in progress: patches 0055-0057; until then the launcher works around it) |
+| [#15](../../../issues/15) | CachyOS, Arch package | Ryzen 7 9800X3D, **RX 7900 XTX** | KDE Plasma, Wayland | Photoshop, Premiere | works since 0.5.5 |
+| [#28](../../../issues/28) | Fedora 44, built from source | RTX 4070 | KDE Plasma, Wayland | Premiere | works well; two drawing faults were fixed afterwards (0129, 0130) |
+| [#63](../../../issues/63), [#116](../../../issues/116), [#145](../../../issues/145) | Ubuntu 26.04, Flatpak | RTX 3060 Ti | KDE Plasma, Wayland, two screens | Acrobat, Creative Cloud | works since 0.7.3; one small fault is open (#145) |
+| [#171](../../../issues/171) | Linux Mint 22.3 | Xeon E3-1505M v6, 16 GB, Quadro M1200 (4 GB) | Cinnamon, X11 | Creative Cloud, Photoshop, Illustrator | works with small problems; the suggestions in it are in since 0.8.0 |
+| [#101](../../../issues/101) | NixOS 26.11, Flatpak | RTX 4050 Laptop | Hyprland, Wayland | Photoshop 2026, After Effects 2025 | Photoshop works, with export (0.6.8); After Effects was slow |
+| [#2](../../../issues/2) | Linux Mint 22.3, built from source | i7-12700H, 16 GB, RTX 4060 Laptop | Cinnamon, X11 | Illustrator 2026 | works well (0.1.0); needs a lot of memory, set up swap if you have 16 GB |
 
 ## Tested in containers
 
-The release tarball (last run with `lindobe-0.1.0-x86_64.tar.zst`) was installed in clean containers
+GitHub installs the archive of every release in clean containers
 of each distribution, with exactly the runtime dependencies listed in
-[INSTALL.md](INSTALL.md) / [INSTALL-ARCH.md](INSTALL-ARCH.md), and run as a normal user.
+[INSTALL.md](INSTALL.md) / [INSTALL-ARCH.md](INSTALL-ARCH.md), and runs it as a normal user.
 Run it yourself with `tests/distro/check.sh <tarball> [image ...]` (Docker or Podman).
 This checks installation and that Wine works; it cannot check graphics or the Adobe apps,
 which need a real GPU and desktop.
@@ -88,18 +92,21 @@ use the same packages, but were not tested separately.
 
 ## Linux distributions
 
-| Distribution | Install route | Status |
+The [Flatpak](INSTALL.md#the-easy-way-one-file-any-distribution) is the same file for every distribution in this table, and
+it brings what it needs along. The packages and the source are for people who prefer them.
+
+| Distribution | Ways to install | Status |
 |---|---|---|
-| CachyOS | AUR (`lindobe-bin` / `lindobe`) | **tested** |
-| Arch Linux, EndeavourOS, Garuda | AUR | Arch: runtime tested in a container; desktop use expected to work (same packages) |
-| Manjaro | AUR | expected to work; Manjaro's repositories lag Arch by a few weeks, so build dependencies may be older |
-| Fedora 41+ | build from source, or prebuilt | prebuilt runtime tested in a container (Fedora 42); desktop use expected to work; `dnf builddep wine` provides the build dependencies |
-| Debian 13, Ubuntu 24.04+, Linux Mint 22+, Pop!_OS | build from source, or prebuilt | prebuilt runtime tested in containers (Debian 13, Ubuntu 24.04); desktop use expected to work; needs `deb-src` enabled for `apt build-dep wine`; Mesa from the distribution may be older (use the kisak/oibaf PPA on Ubuntu for newer RADV/ANV) |
-| openSUSE Tumbleweed | build from source, or prebuilt | prebuilt runtime tested in a container; desktop use expected to work |
-| openSUSE Leap, Debian 12, Ubuntu 22.04 | build from source | unlikely without newer MinGW/Vulkan headers; not recommended |
-| Gentoo | `::snakebyte` overlay (`app-emulation/lindobe`), see [INSTALL-GENTOO.md](INSTALL-GENTOO.md) | Photoshop 2025 starts on one machine (Intel UHD 620, KDE Plasma Wayland); other apps untested |
-| NixOS | build from source in a `nix-shell` with Wine's build inputs | untested; a Nix derivation would be welcome |
-| Fedora Silverblue/Kinoite, Bazzite, SteamOS (Steam Deck) | build and run inside a Distrobox (Arch or Fedora image) | untested; the prefix in `~/.local/share` is shared with the host |
+| CachyOS | Arch package, Flatpak | **tested every day**; also with a Radeon card (#15) |
+| Arch Linux, EndeavourOS, Garuda | Arch package, Flatpak | used by contributors; the package is the same as on CachyOS |
+| Manjaro | Flatpak, Arch package | not reported yet; Manjaro gets new libraries a few weeks after Arch, the Flatpak doesn't depend on them |
+| Ubuntu 24.04+, Linux Mint 22+, Pop!_OS, Zorin OS, Debian 13 | Flatpak; prebuilt archive or source | Ubuntu 26.04 and Linux Mint 22.3 reported to work (#63, #171, #2); the archive was tested in containers (Debian 13, Ubuntu 24.04) |
+| Fedora 41+, Nobara | Flatpak; prebuilt archive or source | Fedora 44 reported to work, built from source (#28); the archive was tested in a container (Fedora 42) |
+| openSUSE Tumbleweed | Flatpak; prebuilt archive or source | the archive was tested in a container |
+| openSUSE Leap, Debian 12, Ubuntu 22.04 | Flatpak | not reported yet; building from source there is unlikely to work without newer MinGW and Vulkan headers |
+| NixOS | Flatpak | reported to work (#101); a Nix derivation would be welcome |
+| Fedora Silverblue and Kinoite, Bazzite, Bluefin, SteamOS (Steam Deck, in Desktop Mode) | Flatpak | not reported yet, we'd love to hear from you: [#224](../../../issues/224) |
+| Gentoo | `::snakebyte` overlay (`app-emulation/lindobe`), see [INSTALL-GENTOO.md](INSTALL-GENTOO.md); Flatpak | Photoshop 2025 starts on one machine (Intel UHD 620, KDE Plasma Wayland); other apps untested |
 | Alpine, Void-musl, Chimera | not supported | musl |
 
 ## Other Unix-like systems

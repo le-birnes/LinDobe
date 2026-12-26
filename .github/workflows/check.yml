@@ -20,6 +20,10 @@ jobs:
       - run: shellcheck -S error bin/lindobe bin/env.sh scripts/*.sh tools/ae-mcp/setup.sh tools/mcp/mcp.sh
       - run: for f in tools/ae-mcp/*.mjs tools/mcp/*.mjs tools/mcp/adapters/*.mjs; do node --check "$f"; done
       - run: node --test tools/mcp/test.mjs
+      - name: the documents name the current version's files
+        run: |
+          v=$(cat VERSION); git grep -nE 'lindobe-[0-9]+\.[0-9]+\.[0-9]+(-1)?-x86_64|releases/download/v[0-9.]+/' -- '*.md' ':!CHANGELOG.md' | grep -vF -e "lindobe-$v-" -e "/v$v/" && { echo "::error::these lines name another version than $v"; exit 1; }
+          true
       - run: /usr/bin/python3 -B -m unittest discover -s tests/launcher-icons -v
       - run: /usr/bin/python3 -B -m unittest discover -s tests/launcher -v
       - run: xvfb-run -a /usr/bin/python3 -B -m unittest discover -s tests/hub -v

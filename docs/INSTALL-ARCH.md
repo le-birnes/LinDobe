@@ -4,14 +4,15 @@ Detailed procedure for Arch Linux and Arch-based distributions (CachyOS, Endeavo
 Manjaro, Garuda, ArcoLinux). This is the tested route: the reference machine runs CachyOS
 (see [COMPATIBILITY.md](COMPATIBILITY.md)).
 
-There are two AUR packages:
+There are two ways:
 
-| Package | What it does | Time to install |
+| Way | What it does | Time |
 |---|---|---|
-| `lindobe-bin` | prebuilt Wine runtime from the GitHub release | about 1 minute |
-| `lindobe` | builds Wine 11.20 + the patches on your machine | 20-60 minutes |
+| ready-made package from the [releases page](https://github.com/le-birnes/LinDobe/releases/latest) | installs LinDobe as it was built and tested for the release | about 1 minute |
+| `packaging/aur/lindobe` in this repository | builds Wine 11.20 and the patches on your machine | 20-60 minutes |
 
-Both install the same files to `/opt/lindobe` and the `lindobe` command to `/usr/bin`.
+Both install the same files to `/opt/lindobe` and the `lindobe` command to `/usr/bin`. LinDobe isn't on the AUR yet, we
+can't register there at the moment.
 Your prefix and the Adobe apps live in your home folder (`~/.local/share/lindobe`), not
 in the package.
 
@@ -46,7 +47,7 @@ sudo pacman -S --needed desktop-file-utils fontconfig freetype2 gettext glib2 li
     gst-plugins-good gst-plugins-bad gst-libav p7zip python-pillow
 ```
 
-These are the packages `lindobe-bin` depends on, plus the recommended optional ones
+These are the packages LinDobe depends on, plus the recommended optional ones
 (media formats and menu icons).
 
 ### 1.3 Only the build dependencies
@@ -59,41 +60,24 @@ sudo pacman -S --needed base-devel git ccache mingw-w64-gcc ffmpeg libcups libgp
     perl samba sane sdl2 unixodbc v4l-utils vulkan-headers
 ```
 
-`yay -S lindobe` installs these by itself while building, and `makepkg -so` in a
-checkout of the AUR package installs them without building anything.
+`makepkg -so` in `packaging/aur/lindobe` installs them by itself, without building anything.
 
 ## 2. Install LinDobe
 
-> **AUR registration pending.** Until `lindobe` / `lindobe-bin` appear on the AUR, install the ready-made
-> package from the [release](https://github.com/le-birnes/LinDobe/releases). Download it first, then install the file;
-> pacman fetches the dependencies. (Giving pacman the web address directly fails: pacman then asks for a
-> signature file, and the release doesn't have one.)
->
-> ```sh
-> curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.6.1/lindobe-0.6.1-1-x86_64.pkg.tar.zst
-> sudo pacman -U lindobe-0.6.1-1-x86_64.pkg.tar.zst
-> ```
->
-> Or build it from this repository:
->
-> ```sh
-> git clone https://github.com/le-birnes/LinDobe.git
-> cd LinDobe/packaging/aur/lindobe && makepkg -si
-> ```
-
-Once on the AUR, with an AUR helper (`yay` or `paru`):
+Download the package, then install the file. pacman fetches the dependencies:
 
 ```sh
-yay -S lindobe-bin        # prebuilt (fast)
-# or
-yay -S lindobe            # build from source
+curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.9.1/lindobe-0.9.1-1-x86_64.pkg.tar.zst
+sudo pacman -U lindobe-0.9.1-1-x86_64.pkg.tar.zst
 ```
 
-Without an AUR helper:
+(Giving pacman the web address directly fails: it then asks for a signature file, and the release doesn't have one.)
+
+Or build it yourself:
 
 ```sh
-git clone https://aur.archlinux.org/lindobe-bin.git
-cd lindobe-bin && makepkg -si
+git clone https://github.com/le-birnes/LinDobe.git
+cd LinDobe/packaging/aur/lindobe && makepkg -si
 ```
 
 ## 3. Create your prefix
@@ -139,16 +123,18 @@ Logs go to `~/.local/share/lindobe/logs/`. `lindobe off` closes everything clean
 
 - **KDE Plasma (Wayland or X11)**: tested. On Wayland, Wine runs through XWayland
   (install `xorg-xwayland`, normally already present).
-- **GNOME, Xfce, Hyprland, Sway**: untested; they should work through XWayland. Please
-  report.
+- **GNOME and Cinnamon**: windows, dialogs, menus and clicks are tested with their window managers.
+- **Hyprland, COSMIC**: used by people who reported or contributed. **Xfce, Sway**: hardly tested, please report.
 - LinDobe turns off window-manager decorations for Wine windows, because Adobe apps
   draw their own title bar. Use the app's own buttons or `Alt+F4` to close.
 
 ## 6. Updating and removing
 
+The LinDobe window tells you about a new version and installs it when you agree. In a terminal:
+
 ```sh
-yay -Syu                       # updates lindobe / lindobe-bin with the system
-lindobe setup                # only when the release notes say so
+lindobe update                 # downloads the new package, checks it, installs it with pacman
+lindobe setup                  # only when the release notes say so
 ```
 
 To remove:
@@ -156,7 +142,7 @@ To remove:
 ```sh
 lindobe off
 lindobe launchers --remove
-sudo pacman -Rns lindobe-bin    # or lindobe
+sudo pacman -Rns lindobe
 rm -rf ~/.local/share/lindobe   # your prefix and the Adobe apps in it
 ```
 

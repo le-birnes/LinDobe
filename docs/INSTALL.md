@@ -27,7 +27,7 @@ The rest of this page is for people who prefer a native package or want to build
 
 
 This guide is for any Linux distribution. On Arch Linux or an Arch-based distribution
-(CachyOS, EndeavourOS, Manjaro, Garuda), use the AUR package instead:
+(CachyOS, EndeavourOS, Manjaro, Garuda), there is a ready-made package:
 [INSTALL-ARCH.md](INSTALL-ARCH.md). On Gentoo, use the Portage packages:
 [INSTALL-GENTOO.md](INSTALL-GENTOO.md).
 
