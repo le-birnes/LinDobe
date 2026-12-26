@@ -1,0 +1,190 @@
+winex11: Don't take windows for minimized that the desktop only doesn't show at the moment.
+
+WM_STATE is "iconic" for every window that the window manager doesn't show. GNOME and Cinnamon set it for the windows of the other
+workspaces too, and GNOME for a window that waits for its title bar, which another process makes: each new window, and one that
+gets its title bar back. Wine told the program that it was minimized, and restored it ten milliseconds later.
+
+- Programs lost the keyboard focus at the start and after leaving full screen, and got WM_SIZE messages for a window without a size.
+- A program was minimized as long as the user worked on another workspace.
+
+A minimized window has _NET_WM_STATE_HIDDEN too. Only then the program is told, if the window manager knows this state. Popups that
+the window manager doesn't manage are hidden and shown with their window, because it can't do that.
+
+Tests: tests/misc/firstshow.c, tests/misc/popupdesk.c.
+
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -1120,16 +1120,30 @@
+  */
+ static void handle_wm_state_notify( HWND hwnd, XPropertyEvent *event )
+ {
++    BOOL activate, hidden, was_unshown, is_unshown = FALSE;
+     struct x11drv_win_data *data;
+     UINT value = 0;
+-    BOOL activate;
+ 
+     if (!(data = get_win_data( hwnd ))) return;
+     if (event->state == PropertyNewValue) value = get_window_wm_state( event->display, event->window );
+-    window_wm_state_notify( data, event->serial, value, event->time );
++
++    /* For ICCCM a window is iconic whenever the window manager doesn't show it. Mutter and Muffin also set that for the
++     * windows of the other virtual desktops, and Mutter for a window whose title bar has not been made yet: every new one,
++     * and one that gets a title bar. Only a minimized window has _NET_WM_STATE_HIDDEN too. */
++    if (value == IconicState && data->pending_state.wm_state == NormalState && is_net_supported( x11drv_atom(_NET_WM_STATE_HIDDEN) ))
++    {
++        get_window_net_wm_state( event->display, event->window, &hidden );
++        is_unshown = !hidden;
++        if (is_unshown) TRACE( "window %p/%lx is not shown, but not minimized\n", hwnd, event->window );
++    }
++    was_unshown = data->is_unshown;
++    data->is_unshown = is_unshown;
++
++    window_wm_state_notify( data, event->serial, is_unshown ? NormalState : value, event->time );
+     activate = value == NormalState && !data->wm_state_serial && data->current_state.activate;
+     release_win_data( data );
+ 
++    if (was_unshown != is_unshown && value != WithdrawnState) show_unmanaged_popups( hwnd, !is_unshown );
+     if (hwnd == NtUserGetForegroundWindow() && activate) set_net_active_window( hwnd, 0 );
+     NtUserPostMessage( hwnd, WM_WINE_WINDOW_STATE_CHANGED, 0, 0 );
+ }
+@@ -1147,14 +1161,22 @@
+ 
+ static void handle_net_wm_state_notify( HWND hwnd, XPropertyEvent *event )
+ {
++    BOOL hidden = FALSE, minimized;
+     struct x11drv_win_data *data;
+     UINT value = 0;
+ 
+     if (!(data = get_win_data( hwnd ))) return;
+-    if (event->state == PropertyNewValue) value = get_window_net_wm_state( event->display, event->window );
++    if (event->state == PropertyNewValue) value = get_window_net_wm_state( event->display, event->window, &hidden );
++    if ((minimized = data->is_unshown && hidden))
++    {
++        /* it was iconic already */
++        data->is_unshown = FALSE;
++        window_wm_state_notify( data, event->serial, IconicState, event->time );
++    }
+     window_net_wm_state_notify( data, event->serial, value );
+     release_win_data( data );
+ 
++    if (minimized) show_unmanaged_popups( hwnd, TRUE );
+     NtUserPostMessage( hwnd, WM_WINE_WINDOW_STATE_CHANGED, 0, 0 );
+ }
+ 
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -479,6 +479,37 @@
+     if (list != local) free( list );
+ }
+ 
++/* The window manager has hidden a window or shows it again, without minimizing it. The popups that it doesn't manage follow. */
++void show_unmanaged_popups( HWND hwnd, BOOL show )
++{
++    struct x11drv_win_data *data;
++    HWND *list, owner;
++    UINT i;
++
++    if (!(list = build_hwnd_list())) return;
++
++    for (i = 0; list[i] != HWND_BOTTOM; i++)
++    {
++        /* a popup can also be owned by another one that is not managed */
++        owner = list[i];
++        do owner = NtUserGetWindowRelative( owner, GW_OWNER );
++        while (owner && owner != hwnd && !is_managed( owner ));
++        if (!owner || owner != hwnd) continue;
++
++        if (!(data = get_win_data( list[i] ))) continue;
++        if (!data->managed && !data->embedded && data->whole_window && data->desired_state.wm_state == NormalState)
++        {
++            TRACE( "%s window %p/%lx, owner %p\n", show ? "showing" : "hiding", data->hwnd, data->whole_window, hwnd );
++            if (show) XMapWindow( data->display, data->whole_window );
++            else XUnmapWindow( data->display, data->whole_window );
++            XFlush( data->display );
++        }
++        release_win_data( data );
++    }
++
++    free( list );
++}
++
+ static BOOL has_owned_popups( HWND hwnd )
+ {
+     HWND *list;
+@@ -1967,7 +1998,7 @@
+ /***********************************************************************
+  *     read_net_wm_states
+  */
+-UINT get_window_net_wm_state( Display *display, Window window )
++UINT get_window_net_wm_state( Display *display, Window window, BOOL *hidden )
+ {
+     Atom type, *state;
+     int format;
+@@ -1975,6 +2006,7 @@
+     UINT new_state = 0;
+     BOOL maximized_horz = FALSE;
+ 
++    *hidden = FALSE;
+     if (!XGetWindowProperty( display, window, x11drv_atom(_NET_WM_STATE), 0,
+                              65536/sizeof(CARD32), False, XA_ATOM, &type, &format, &count,
+                              &remaining, (unsigned char **)&state ))
+@@ -1985,6 +2017,8 @@
+             {
+                 if (state[i] == x11drv_atom(_NET_WM_STATE_MAXIMIZED_HORZ))
+                     maximized_horz = TRUE;
++                if (state[i] == x11drv_atom(_NET_WM_STATE_HIDDEN))
++                    *hidden = TRUE;
+                 for (j=0; j < NB_NET_WM_STATES; j++)
+                 {
+                     if (state[i] == X11DRV_Atoms[net_wm_state_atoms[j] - FIRST_XATOM])
+@@ -3099,6 +3133,7 @@
+     }
+     if (data->whole_colormap) XFreeColormap( data->display, data->whole_colormap );
+     if (data->is_dimmer) window_set_dimmer( data, FALSE );
++    data->is_unshown = FALSE;
+     data->transient_for = 0;
+     data->whole_window = data->client_window = 0;
+     data->whole_colormap = 0;
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -545,6 +545,7 @@
+     XATOM__NET_WM_STATE_ABOVE,
+     XATOM__NET_WM_STATE_DEMANDS_ATTENTION,
+     XATOM__NET_WM_STATE_FULLSCREEN,
++    XATOM__NET_WM_STATE_HIDDEN,
+     XATOM__NET_WM_STATE_MAXIMIZED_HORZ,
+     XATOM__NET_WM_STATE_MAXIMIZED_VERT,
+     XATOM__NET_WM_STATE_SKIP_PAGER,
+@@ -706,6 +707,7 @@
+     UINT        is_resizable : 1; /* window is allowed to be resized by the window manager */
+     UINT        net_wm_state_retry : 1; /* the pending _NET_WM_STATE request has been repeated */
+     UINT        is_dimmer : 1;  /* window is mapped and dims its owner behind a modal dialog */
++    UINT        is_unshown : 1; /* the window manager does not show the window now, but it is not minimized */
+     Window      embedder;       /* window id of embedder */
+     Window      transient_for;  /* window id in the WM_TRANSIENT_FOR hint */
+     Pixmap         icon_pixmap;
+@@ -749,12 +751,13 @@
+ extern void net_active_window_init( struct x11drv_thread_data *data );
+ extern BOOL window_is_unmanaged( HWND hwnd );
+ extern void sync_owned_overlays( Display *display, HWND owner, BOOL show );
++extern void show_unmanaged_popups( HWND hwnd, BOOL show );
+ extern void net_supported_init( struct x11drv_thread_data *data );
+ extern BOOL is_net_supported( Atom atom );
+ 
+ extern Window init_clip_window(void);
+ extern void window_set_user_time( struct x11drv_win_data *data, Time time, BOOL init );
+-extern UINT get_window_net_wm_state( Display *display, Window window );
++extern UINT get_window_net_wm_state( Display *display, Window window, BOOL *hidden );
+ extern void make_window_embedded( struct x11drv_win_data *data );
+ extern Window create_client_window( HWND hwnd, RECT client_rect, const XVisualInfo *visual, Colormap colormap );
+ extern void detach_client_window( struct x11drv_win_data *data, Window client_window );
+--- a/dlls/winex11.drv/x11drv_main.c
++++ b/dlls/winex11.drv/x11drv_main.c
+@@ -146,6 +146,7 @@
+     "_NET_WM_STATE_ABOVE",
+     "_NET_WM_STATE_DEMANDS_ATTENTION",
+     "_NET_WM_STATE_FULLSCREEN",
++    "_NET_WM_STATE_HIDDEN",
+     "_NET_WM_STATE_MAXIMIZED_HORZ",
+     "_NET_WM_STATE_MAXIMIZED_VERT",
+     "_NET_WM_STATE_SKIP_PAGER",

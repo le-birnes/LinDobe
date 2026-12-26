@@ -1,0 +1,102 @@
+winex11: Follow windows that Cinnamon maximizes only after they are shown.
+
+Cinnamon first shows a window that starts maximized with its normal size. Then it changes the size, and moves the frame last.
+
+- The position was worked out with the old place of the frame. A program that starts maximized could think that its window was
+  still where it is when it's restored. Menus and dialogs that are placed by the window were off by that. Take the position from
+  the last move of the frame.
+- A program that restored its window right after showing it maximized kept a maximized one: the late answer was taken for a wish
+  of the user. If the state that a window was mapped with arrives only then, ask for the state that the program wants now.
+
+Test: tests/misc/firstshow.c with "max", tests/misc/showmax.c.
+
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -996,6 +996,7 @@
+     /* synthetic events are already in absolute coordinates */
+     if (!event->send_event) pos = host_window_map_point( data->parent, event->x, event->y );
+     else if (is_virtual_desktop()) FIXME( "synthetic event mapping not implemented\n" );
++    data->config_in_frame = !event->send_event;
+ 
+     pos = root_to_virtual_screen( pos.x, pos.y );
+     if (size.cx == 1 && size.cy == 1 && IsRectEmpty( &data->rects.window )) size.cx = size.cy = 0;
+@@ -1014,6 +1015,7 @@
+ {
+     XGravityEvent *event = &xev->xgravity;
+     struct x11drv_win_data *data;
++    BOOL follow_frame;
+     RECT rect;
+     POINT pos = {event->x, event->y};
+ 
+@@ -1030,8 +1032,13 @@
+ 
+     /* only handle GravityNotify events, that we generate ourselves, for embedded windows,
+      * top-level windows will receive the WM synthetic ConfigureNotify events instead.
++     *
++     * They don't have to when the window manager has resized the window. Muffin resizes it in its frame, then it moves the
++     * frame: the position that came with the first event was worked out with the old position of the frame.
+      */
+-    if (data->embedded)
++    follow_frame = data->managed && !data->embedded && data->config_in_frame && data->parent && !data->parent_invalid;
++    if (follow_frame) rect = data->current_state.rect;
++    if (data->embedded || follow_frame)
+     {
+         /* synthetic events are already in absolute coordinates */
+         if (!event->send_event) pos = host_window_map_point( data->parent, event->x, event->y );
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -2123,6 +2123,12 @@
+         break;
+     }
+ 
++    if (old_state == WithdrawnState)
++    {
++        data->mapped_net_wm_state = data->pending_state.net_wm_state;
++        data->mapped_time = NtGetTickCount();
++    }
++
+     if (new_state == NormalState)
+     {
+         /* try forcing activation if the window is supposed to be foreground or if it is fullscreen */
+@@ -2415,6 +2421,7 @@
+         if (!data->state_locks++) TRACE( "Locked window %p/%lx state\n", data->hwnd, data->whole_window );
+         *state_cmd = window_update_client_state( data );
+         *swp_flags = window_update_client_config( data );
++        if (*state_cmd) data->mapped_net_wm_state = 0; /* the window style will not be only what the program wants */
+         *rect = window_rect_from_visible( &data->rects, data->current_state.rect );
+         release_win_data( data );
+     }
+@@ -2495,6 +2502,21 @@
+     /* a state that was noted while a WM_STATE request is pending is still to be requested, keep it */
+     if (data->wm_state_serial && *desired != *pending) desired = pending;
+ 
++    /* Muffin maximizes a window that was mapped maximized only when it places it, a moment after it has set WM_STATE. When the
++     * program has restored the window by then, this is no wish of the user: ask for the state that the program wants. */
++    if (value && value == data->mapped_net_wm_state && !data->wm_state_serial && serial >= *expect_serial)
++    {
++        data->mapped_net_wm_state = 0;
++        if (value != *current && NtGetTickCount() - data->mapped_time < 2000 &&
++            !(NtUserGetWindowLongW( data->hwnd, GWL_STYLE ) & WS_MINIMIZE))
++        {
++            TRACE( "%s%s is what the window was mapped with\n", prefix, received );
++            *pending = *current = value;
++            *expect_serial = 0;
++            update_net_wm_states( data );
++        }
++    }
++
+     /* The window manager changes the property for other reasons too, when the focus moves for instance. If none of the
+      * states here has changed, it may not have come to our request yet: ask once more, then take what comes. */
+     if (*expect_serial && serial >= *expect_serial && value == *current && value != *pending && !data->net_wm_state_retry)
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -708,6 +708,9 @@
+     UINT        net_wm_state_retry : 1; /* the pending _NET_WM_STATE request has been repeated */
+     UINT        is_dimmer : 1;  /* window is mapped and dims its owner behind a modal dialog */
+     UINT        is_unshown : 1; /* the window manager does not show the window now, but it is not minimized */
++    UINT        config_in_frame : 1; /* the last ConfigureNotify had the position in the frame, not on the screen */
++    UINT        mapped_net_wm_state; /* _NET_WM_STATE that the window was mapped with, until the window manager has set it */
++    DWORD       mapped_time;    /* when it was mapped */
+     Window      embedder;       /* window id of embedder */
+     Window      transient_for;  /* window id in the WM_TRANSIENT_FOR hint */
+     Pixmap         icon_pixmap;

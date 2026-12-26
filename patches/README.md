@@ -723,3 +723,17 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0344 (2026-12-26): new, follow-up to 0176; DrawState embosses only if the highlight is lighter and the shadow darker than the
   face, and one of them clearly (can_emboss). Wine's and Windows' own colours keep the embossed text. tests/misc/greytext.c. Wine's
   user32 tests uitools, static, menu, listbox, combo and edit, comctl32 test button: nothing new fails.
+- 0345 (2026-12-26): new, follow-up to 0239; winex11 makes the windows above a dimming popup transient for it, and the server keeps
+  a disabled owned window below the visible ones of the same owner. A disabled window that the window manager activates leaves the
+  dialog active. tests/zorder/dimclick.c, nine cases with real clicks: 6 wrong before on KDE, 5 on GNOME and Cinnamon, none
+  after. On Sway the click still raises the popup. Lightroom Classic's "What's New" and Acrobat's preferences on KDE. No owner
+  hint for a window without an X window: that ended programs with an X error in tests/misc/treestress.c, 7 times in 3 runs before,
+  never in 4 after.
+- 0346 (2026-12-26): new; winex11 takes a window for minimized only with _NET_WM_STATE_HIDDEN, not whenever WM_STATE is iconic. Its
+  unmanaged popups are unmapped while it isn't shown. tests/misc/firstshow.c and popupdesk.c on GNOME and Cinnamon.
+- 0347 (2026-12-26): new; winex11 sets USPosition, leaves full screen before it asks for the title bar, and asks for the position
+  before a window is mapped again. tests/misc/firstshow.c on GNOME: 6 of 11 sequences wrong before, none after.
+- 0348 (2026-12-26): new; winex11 takes a position from GravityNotify after a move inside the frame, and repeats the program's
+  state if the one that the window was mapped with arrives late. tests/misc/showmax.c, "maximized, then restored" on Cinnamon: 14
+  of 16 wrong before, none of 20 after. Wine's user32 tests win and msg with 0345 to 0348: fewer failures on GNOME, the same on
+  Cinnamon and KDE.
