@@ -1,0 +1,289 @@
+winex11: Keep dialogs above the popup that dims the window behind them.
+
+Lightroom Classic and Acrobat put a black, half transparent popup over their window before they open "What's New". The popup and
+the dialog both belong to the main window. A click beside the dialog raised the popup above it: the dialog was hidden, and the
+rest of the program was disabled. On Windows, a click on a disabled window doesn't change the order.
+
+- A disabled popup that covers its owner is managed, also when it is a tool window. An unmanaged one lies above all windows.
+- The windows above it are made transient for it, and not for the main window. Then every window manager keeps this order.
+- Wine's server moves a clicked window up without looking at this. A disabled one now stays below the visible windows of the
+  same owner.
+- The window manager activates the window that was clicked, also a disabled one. The keyboard went to the main window then, and
+  Esc didn't close the dialog any more (KDE). The dialog stays active, as on Windows; when the program was in the background, the
+  dialog comes to the front with it.
+- A window that has no X window at the moment gets no hint. Setting it was an X error, and that ends the program. It happened when
+  several programs changed the same windows (tests/misc/treestress.c).
+
+Test: tests/zorder/dimclick.c, nine cases with real clicks on KDE, GNOME and Cinnamon.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -558,6 +558,18 @@
+ }
+ 
+ 
++/* Does the window dim its owner behind a modal dialog? That's a disabled popup over the owner's client area (Lightroom's and
++ * Acrobat's "What's New"). */
++static BOOL dims_owner( HWND hwnd, DWORD style, DWORD ex_style )
++{
++    HWND owner;
++
++    if ((style & (WS_CHILD | WS_POPUP | WS_DISABLED)) != (WS_POPUP | WS_DISABLED)) return FALSE;
++    if (ex_style & (WS_EX_TOPMOST | WS_EX_TRANSPARENT)) return FALSE;
++    return (owner = NtUserGetWindowRelative( hwnd, GW_OWNER )) && covers_owner_client( hwnd, owner );
++}
++
++
+ /***********************************************************************
+  *		is_window_managed
+  *
+@@ -591,6 +603,9 @@
+     if (ex_style & WS_EX_APPWINDOW) return TRUE;
+     /* windows that own popups are managed */
+     if (has_owned_popups( hwnd )) return TRUE;
++    /* A window that dims its owner is managed, also as a tool window: unmanaged it is stacked above the dialog that it
++     * belongs to. */
++    if (dims_owner( hwnd, style, ex_style )) return TRUE;
+     /* plain popups owned by a layered window (a splash screen's side panel) are managed
+      * too, and so their owner (make_owner_managed): an unmanaged window is stacked above
+      * every managed one, so it would cover the dialogs the application later shows over
+@@ -1436,35 +1451,119 @@
+     else XDeleteProperty( data->display, data->whole_window, x11drv_atom(_NET_WM_ICON) );
+ }
+ 
++/* number of windows with is_dimmer set, protected by win_data_mutex */
++static UINT dimmer_count;
++
+ /***********************************************************************
+- *              set_style_hints
++ *              window_set_transient_for
++ *
++ * Tell the window manager which window it has to keep this one above: the owner's, or a dimmer of the same owner that is
++ * between them. The dialog and the dimmer behind it are both owned by the main window. As two transient windows of it they'd
++ * have no order between them: the window manager raises the dimmer when it is clicked, the dialog is hidden under it, and
++ * the program can't be used any more. On Windows, a click on a disabled window doesn't change the order.
+  */
+-static void set_style_hints( struct x11drv_win_data *data, DWORD style, DWORD ex_style )
++static void window_set_transient_for( struct x11drv_win_data *data, Window owner_win )
+ {
+-    Window group_leader = data->whole_window;
+-    HWND owner = NtUserGetWindowRelative( data->hwnd, GW_OWNER );
+-    Window owner_win = 0;
+-    XWMHints *wm_hints;
++    HWND owner = NtUserGetWindowRelative( data->hwnd, GW_OWNER ), hwnd = data->hwnd;
++    Window window = 0;
+ 
+-    if (owner)
++    if (data->managed && dimmer_count)
+     {
+-        owner = NtUserGetAncestor( owner, GA_ROOT );
+-        /* An owner that is never shown has no mapped X window, and the window manager gives a window that is
+-         * transient for an unmapped one no stacking relation: it stacked the owner's owner above it while Wine kept
+-         * it above in X, so it was hidden yet took the clicks (Illustrator's floating panels are owned by an
+-         * invisible "Palette Layer" window). Use the first visible window up the owner chain. */
+-        while (!(NtUserGetWindowLongW( owner, GWL_STYLE ) & WS_VISIBLE))
+-        {
+-            HWND next = NtUserGetWindowRelative( owner, GW_OWNER );
+-            if (!next) break;
+-            owner = NtUserGetAncestor( next, GA_ROOT );
++        while (!window && (hwnd = NtUserGetWindowRelative( hwnd, GW_HWNDNEXT )) && hwnd != owner)
++        {
++            struct x11drv_win_data *other;
++
++            if (NtUserGetWindowRelative( hwnd, GW_OWNER ) != owner || !(other = get_win_data( hwnd ))) continue;
++            if (other->is_dimmer) window = other->whole_window;
++            release_win_data( other );
+         }
+-        owner_win = X11DRV_get_whole_window( owner );
+     }
++    if (!window) window = owner_win;
++    if (!data->whole_window) return; /* no window, nothing to update */
++    if (!window || window == data->transient_for) return;
++
++    TRACE( "window %p/%lx transient for %lx, owner %p/%lx\n", data->hwnd, data->whole_window, window, owner, owner_win );
++    data->transient_for = window;
++    XSetTransientForHint( data->display, data->whole_window, window );
++}
++
++/***********************************************************************
++ *              get_transient_owner
++ *
++ * The window that takes the owner's place for the window manager.
++ */
++static HWND get_transient_owner( HWND hwnd )
++{
++    HWND owner = NtUserGetWindowRelative( hwnd, GW_OWNER ), next;
++
++    if (!owner) return 0;
++    owner = NtUserGetAncestor( owner, GA_ROOT );
++    /* An owner that is never shown has no mapped X window, and the window manager gives a window that is
++     * transient for an unmapped one no stacking relation: it stacked the owner's owner above it while Wine kept
++     * it above in X, so it was hidden yet took the clicks (Illustrator's floating panels are owned by an
++     * invisible "Palette Layer" window). Use the first visible window up the owner chain. */
++    while (!(NtUserGetWindowLongW( owner, GWL_STYLE ) & WS_VISIBLE))
++    {
++        if (!(next = NtUserGetWindowRelative( owner, GW_OWNER ))) break;
++        owner = NtUserGetAncestor( next, GA_ROOT );
++    }
++    return owner;
++}
++
++/***********************************************************************
++ *              window_set_dimmer
++ *
++ * Note that a window starts or stops to dim its owner. The other windows of that owner follow: after the dimmer was mapped and
++ * before it is unmapped, because window managers ignore a hint that names a window they don't know.
++ */
++static void window_set_dimmer( struct x11drv_win_data *data, BOOL is_dimmer )
++{
++    HWND owner = NtUserGetWindowRelative( data->hwnd, GW_OWNER ), hwnd = owner;
++    struct x11drv_win_data *other;
++
++    if (data->is_dimmer != is_dimmer)
++    {
++        TRACE( "window %p/%lx, owner %p, dimmer %u -> %u\n", data->hwnd, data->whole_window, owner, data->is_dimmer, is_dimmer );
++        data->is_dimmer = is_dimmer;
++        dimmer_count += is_dimmer ? 1 : -1;
++    }
++
++    /* from the bottom to the top, so that no window ever depends on itself */
++    while (hwnd && (hwnd = NtUserGetWindowRelative( hwnd, GW_HWNDPREV )))
++    {
++        if (NtUserGetWindowRelative( hwnd, GW_OWNER ) != owner || !(other = get_win_data( hwnd ))) continue;
++        if (other->display == data->display && other->managed && other->transient_for)
++            window_set_transient_for( other, X11DRV_get_whole_window( get_transient_owner( hwnd ) ) );
++        release_win_data( other );
++    }
++}
++
++/***********************************************************************
++ *              window_update_dimmer
++ */
++static void window_update_dimmer( struct x11drv_win_data *data, DWORD style, DWORD ex_style, BOOL order_changed )
++{
++    BOOL is_dimmer = data->managed && data->pending_state.wm_state == NormalState && (style & WS_DISABLED) &&
++                     (data->is_dimmer || dims_owner( data->hwnd, style, ex_style ));
++
++    if (is_dimmer != data->is_dimmer || (is_dimmer && order_changed)) window_set_dimmer( data, is_dimmer );
++    else if (order_changed && dimmer_count && data->managed && data->transient_for)
++        window_set_transient_for( data, X11DRV_get_whole_window( get_transient_owner( data->hwnd ) ) );
++}
++
++/***********************************************************************
++ *              set_style_hints
++ */
++static void set_style_hints( struct x11drv_win_data *data, DWORD style, DWORD ex_style )
++{
++    Window group_leader = data->whole_window;
++    HWND owner = get_transient_owner( data->hwnd );
++    Window owner_win = owner ? X11DRV_get_whole_window( owner ) : 0;
++    XWMHints *wm_hints;
+ 
+     if (owner_win)
+     {
+-        XSetTransientForHint( data->display, data->whole_window, owner_win );
++        window_set_transient_for( data, owner_win );
+         group_leader = owner_win;
+     }
+ 
+@@ -1978,6 +2077,8 @@
+     TRACE( "window %p/%lx, requesting WM_STATE %#x -> %#x serial %lu, foreground %p, activate %u\n", data->hwnd, data->whole_window,
+            old_state, new_state, data->wm_state_serial, NtUserGetForegroundWindow(), activate );
+ 
++    if (data->is_dimmer && new_state != NormalState) window_set_dimmer( data, FALSE );
++
+     switch (MAKELONG(old_state, new_state))
+     {
+     case MAKELONG(WithdrawnState, IconicState):
+@@ -2009,6 +2110,9 @@
+ 
+     /* override redirect windows won't receive WM_STATE property changes */
+     if (!data->managed) data->wm_state_serial = 0;
++    else if (new_state == NormalState)
++        window_update_dimmer( data, NtUserGetWindowLongW( data->hwnd, GWL_STYLE ),
++                              NtUserGetWindowLongW( data->hwnd, GWL_EXSTYLE ), FALSE );
+ }
+ 
+ static void window_set_managed( struct x11drv_win_data *data, BOOL new_managed )
+@@ -2219,6 +2323,26 @@
+              !window_has_pending_wm_state( hwnd, NormalState ) && !window_is_reparenting( hwnd ))
+         *foreground = hwnd;     /* the host activated this window while another process's window is foreground */
+ 
++    /* The window manager activates the window that was clicked, also a disabled one behind a modal dialog. On Windows the
++     * dialog stays active, or it becomes active when its program was in the background. */
++    if (*foreground && *foreground != NtUserGetDesktopWindow() && !NtUserIsWindowEnabled( *foreground ))
++    {
++        HWND disabled = *foreground, root = NtUserGetAncestor( disabled, GA_ROOTOWNER );
++
++        if (NtUserIsWindowVisible( old_foreground ) && NtUserGetAncestor( old_foreground, GA_ROOTOWNER ) == root)
++        {
++            TRACE( "disabled window %p activated, keeping %p\n", disabled, old_foreground );
++            if (NtUserIsWindowEnabled( old_foreground )) set_net_active_window( old_foreground, disabled );
++            *foreground = 0;
++        }
++        else
++        {
++            *foreground = NtUserGetLastActivePopup( root );
++            if (*foreground == disabled) *foreground = root;
++            TRACE( "disabled window %p activated, using %p\n", disabled, *foreground );
++        }
++    }
++
+     /* The window manager may still name a window that it has just minimized. If it is really coming back, its WM_STATE
+      * changes too, and that leads here again. */
+     if (*foreground && (data = get_win_data( *foreground )))
+@@ -2974,6 +3098,8 @@
+         }
+     }
+     if (data->whole_colormap) XFreeColormap( data->display, data->whole_colormap );
++    if (data->is_dimmer) window_set_dimmer( data, FALSE );
++    data->transient_for = 0;
+     data->whole_window = data->client_window = 0;
+     data->whole_colormap = 0;
+     data->managed = FALSE;
+@@ -3074,6 +3200,7 @@
+     if (offset == GWL_STYLE && (changed & WS_DISABLED))
+     {
+         set_wm_hints( data );
++        window_update_dimmer( data, style->styleNew, NtUserGetWindowLongW( hwnd, GWL_EXSTYLE ), FALSE );
+         flush = TRUE;
+     }
+ 
+@@ -3813,6 +3940,7 @@
+         if (!data->wm_state_serial && (swp_flags & (SWP_FRAMECHANGED | SWP_STATECHANGED))) set_wm_hints( data );
+         /* while a WM_STATE request is pending this only notes the states, they are requested when it has completed */
+         update_net_wm_states( data );
++        window_update_dimmer( data, new_style, ex_style, !(swp_flags & SWP_NOZORDER) );
+     }
+ 
+     /* if window was fullscreen and is being hidden, release cursor clipping */
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -705,7 +705,9 @@
+     UINT        reparenting : 1; /* window is being reparented, likely from a decoration change */
+     UINT        is_resizable : 1; /* window is allowed to be resized by the window manager */
+     UINT        net_wm_state_retry : 1; /* the pending _NET_WM_STATE request has been repeated */
++    UINT        is_dimmer : 1;  /* window is mapped and dims its owner behind a modal dialog */
+     Window      embedder;       /* window id of embedder */
++    Window      transient_for;  /* window id in the WM_TRANSIENT_FOR hint */
+     Pixmap         icon_pixmap;
+     Pixmap         icon_mask;
+     unsigned long *icon_bits;
+--- a/server/window.c
++++ b/server/window.c
+@@ -3282,6 +3282,15 @@
+             offset_rect( &tmp, -ptr->window_rect.left, -ptr->window_rect.top );
+             if (!rect_in_region( ptr->win_region, &tmp )) continue;
+         }
++        /* a disabled window, such as the one that dims a program behind its dialog, stays below the others of its owner */
++        if ((win->style & WS_DISABLED) && win->owner)
++        {
++            struct window *other = ptr;
++
++            while (other != win && !(other->owner == win->owner && (other->style & WS_VISIBLE)))
++                other = LIST_ENTRY( list_next( &win->parent->children, &other->entry ), struct window, entry );
++            if (other != win) break;
++        }
+         /* found a window obscuring the rectangle, now move win above this one */
+         /* making sure to not violate the topmost rule */
+         if (!(ptr->ex_style & WS_EX_TOPMOST) || (win->ex_style & WS_EX_TOPMOST))

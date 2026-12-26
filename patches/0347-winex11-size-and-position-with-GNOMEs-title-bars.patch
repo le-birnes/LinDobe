@@ -1,0 +1,87 @@
+winex11: Keep the size and the position of windows whose title bar GNOME makes later.
+
+GNOME's title bars are made by another process after the window has appeared. This had three effects:
+
+- Every new window was lower than the program wanted, by the height of the title bar (37 pixels here). A program that remembers
+  its position moved down with each start. GNOME works out the position of the frame from the hints of the window, but only with
+  USPosition.
+- Leaving a full screen without title bar, the window came back with the size of the screen in more than half of the cases. Wine
+  asked for the title bar first and left full screen then. The process that makes the title bar found a full-screen window and
+  asked for that state again. Leave full screen first.
+- GNOME leaves a window at the position of its title bar when it takes that away. A window that was minimized or hidden came back
+  higher. Until now this and the first fault made up for each other. Ask for the position before the window is shown again.
+
+Test: tests/misc/firstshow.c.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -1314,7 +1314,10 @@
+             POINT pt = virtual_screen_to_root( data->rects.visible.left, data->rects.visible.top );
+             size_hints->x = pt.x;
+             size_hints->y = pt.y;
+-            size_hints->flags |= PPosition;
++            /* Mutter has the title bar made after the window was mapped. It then works out the position of the frame for the
++             * client area to be here, but only with USPosition. Without it the frame got this position, and every new window
++             * was lower than requested by the title bar. */
++            size_hints->flags |= PPosition | USPosition;
+         }
+         else size_hints->win_gravity = NorthWestGravity;
+ 
+@@ -2051,6 +2054,27 @@
+                      x11drv_atom(_XEMBED_INFO), 32, PropModeReplace, (unsigned char*)info, 2 );
+ }
+ 
++/* Mutter leaves a window that it takes the title bar from at the position of the title bar, not where the client area was. A
++ * window that was minimized or hidden, and then shown again, was higher by the title bar each time. Ask for its position before
++ * it is mapped again. This is not noted as a pending request: when the position is right already nothing is reported. */
++static void window_reset_position( struct x11drv_win_data *data )
++{
++    static const UINT fullscreen_mask = (1 << NET_WM_STATE_MAXIMIZED) | (1 << NET_WM_STATE_FULLSCREEN);
++    XWindowChanges changes;
++    POINT pt;
++
++    if (!data->managed || data->embedded || data->is_offscreen) return;
++    if (data->desired_state.net_wm_state & fullscreen_mask) return; /* the window manager places these */
++    /* with a parent the window still had its frame when we last heard about it */
++    if (!data->parent && EqualRect( &data->pending_state.rect, &data->rects.visible )) return;
++
++    pt = virtual_screen_to_root( data->rects.visible.left, data->rects.visible.top );
++    changes.x = pt.x;
++    changes.y = pt.y;
++    TRACE( "window %p/%lx, resetting the position to %d,%d\n", data->hwnd, data->whole_window, changes.x, changes.y );
++    XReconfigureWMWindow( data->display, data->whole_window, data->vis.screen, CWX | CWY, &changes );
++}
++
+ static void window_set_wm_state( struct x11drv_win_data *data, UINT new_state, BOOL activate )
+ {
+     UINT old_state = data->pending_state.wm_state;
+@@ -2091,6 +2115,7 @@
+         update_net_wm_states( data );
+         sync_window_style( data );
+         update_net_wm_fullscreen_monitors( data );
++        window_reset_position( data );
+         break;
+     case MAKELONG(IconicState, NormalState):
+     case MAKELONG(NormalState, IconicState):
+@@ -2757,6 +2782,11 @@
+     return ret;
+ }
+ 
++static BOOL window_leaves_fullscreen( const struct x11drv_win_data *data )
++{
++    return !data->is_fullscreen && (data->pending_state.net_wm_state & (1 << NET_WM_STATE_FULLSCREEN));
++}
++
+ static void sync_window_position( struct x11drv_win_data *data, UINT swp_flags, const struct window_rects *old_rects )
+ {
+     DWORD style = NtUserGetWindowLongW( data->hwnd, GWL_STYLE );
+@@ -2780,6 +2810,9 @@
+     }
+ 
+     set_size_hints( data, style );
++    /* Leave full screen before a title bar is added. Mutter has another process make it, which takes over the state that the
++     * window has then and requests it again once the title bar is there: the window went back to full screen. */
++    if (window_leaves_fullscreen( data )) update_net_wm_states( data );
+     set_mwm_hints( data, style, ex_style );
+     update_net_wm_states( data );
+ 

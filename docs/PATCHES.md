@@ -301,6 +301,10 @@ to WineHQ; help with that is very welcome.
 | 0342 | gdiplus | Lightroom Classic only: the projections and deghost amounts in its merge dialogs follow a dark palette. They were light, with light text |
 | 0343 | gdi32 | Lightroom Classic only, follow-up to 0306: its text colours are adapted to a dark palette when text is drawn, not when they are set. Greyed-out texts such as "Add to Stack" were nearly invisible, and the titles of groups in the preferences were black |
 | 0344 | user32 | Greyed-out text is drawn once in plain grey, not embossed, when the highlight and the shadow of the palette are both lighter or both darker than the dialog. It was smeared or looked like normal text |
+| 0345 | winex11, server | Dialogs stay above the dark layer that a program puts over its window. A click beside Lightroom Classic's "What's New" hid it, and the program took no more clicks. On KDE, a dialog keeps the keyboard when you click the disabled window behind it |
+| 0346 | winex11 | A program isn't minimized any more while GNOME or Cinnamon shows another workspace, nor for a moment when its window opens on GNOME |
+| 0347 | winex11 | GNOME: windows open where the program wants them, not lower by the height of the title bar, and get their size back after full screen |
+| 0348 | winex11 | Cinnamon: a window that starts maximized knows its real position, and one that the program restores right away doesn't stay maximized |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
