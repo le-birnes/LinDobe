@@ -65,7 +65,9 @@ for f in "$SHARE"/gecko/*.msi "$SHARE"/mono/*.msi; do [ -e "$WINECACHE/${f##*/}"
 wineserver -w
 # Older prefixes, or a first boot that could not install them: install them directly.
 [ -d "$SYS/gecko/2.47.4" ] || { wine msiexec /i "$SHARE/gecko/wine-gecko-2.47.4-x86_64.msi" /qn; wine msiexec /i "$SHARE/gecko/wine-gecko-2.47.4-x86.msi" /qn; }
-[ -d "$WINEPREFIX/drive_c/windows/mono" ] || wine msiexec /i "$SHARE/mono/wine-mono-11.3.0-x86.msi" /qn
+# Not where Microsoft's own .NET Framework is installed (docs/OWN-TOOLS.md): winetricks removes Mono for it.
+[ -d "$WINEPREFIX/drive_c/windows/mono" ] || [ -f "$WINEPREFIX/drive_c/windows/Microsoft.NET/Framework/v4.0.30319/clr.dll" ] ||
+  wine msiexec /i "$SHARE/mono/wine-mono-11.3.0-x86.msi" /qn
 # Windows Installer keeps a copy of every package it installed (windows/Installer), byte for byte the downloads
 # above: hardlinked instead of stored twice (184 MB). It only reads them, for repair and uninstall.
 for c in "$WINEPREFIX"/drive_c/windows/Installer/*.msi; do

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **C# and VB.NET programs can control the Adobe apps from outside.** That needs Microsoft's own .NET Framework, which ended with an error at its start until now. The new page [Control the apps with your own program](docs/OWN-TOOLS.md) shows how to install it, and what programs in other languages need, Visual Basic 6 for example (patch 0337).
+- **InDesign describes all of its commands to other programs.** It does that in a file it writes at its first start. Some parts couldn't be read from there, spreads and master spreads for example (patch 0338).
+- **Some programs made with Visual Basic 6 no longer crash at their start,** such as PhotoDemon (patch 0339).
+
 ## 0.9.0 - 2026-12-26
 
 - **Creative Cloud shows new versions and updates again.** Its Apps page stayed as it was on the day you installed it: it offered no updates, and listed apps you already had as not installed when they were newer than that. Now it reads Adobe's current list each time it starts, and updates install from there (patch 0313).

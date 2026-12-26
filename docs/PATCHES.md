@@ -295,6 +295,10 @@ to WineHQ; help with that is very welcome.
 | 0336 | dwrite | Signs that an app's font lacks come from another font instead of being an empty box: bullets, arrows, mathematical and technical signs, box drawing and more, and several scripts |
 | 0341 | comctl32 | A slider lets go of a mouse capture that it did not take. In Lightroom Classic's Panorama Merge Preview every click went to the slider after the dialog had lost the focus, so no button worked |
 | 0342 | gdiplus | Lightroom Classic only: the projections and deghost amounts in its merge dialogs follow a dark palette. They were light, with light text |
+| 0337 | ntdll, kernelbase, server | Private namespaces. Microsoft's .NET Framework needs them at its start and ended with "CLR error: 8007047e". With it, C# and VB.NET programs can control InDesign, Photoshop and Illustrator from outside |
+| 0338 | oleaut32 | Type libraries keep default values of every simple type and the right number of functions. InDesign writes such a file, and four of its types couldn't be read, spreads for example |
+| 0339 | gdiplus | The functions for texture and line brushes accept brushes of every kind, as on Windows. Some programs made with Visual Basic 6 crashed at their start, such as PhotoDemon |
+| 0340 | setupapi | Updates leave Microsoft's .NET Framework alone when it's installed. Its 32-bit part asked "This application could not be started" at the first start after each update |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

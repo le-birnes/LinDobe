@@ -1,0 +1,44 @@
+setupapi: Leave Microsoft's mscoree.dll alone.
+
+wine.inf registers mscoree.dll at every update of the prefix, because Wine's own one installs Wine Mono then. When Microsoft's
+.NET Framework 4.8 is installed, the file is Microsoft's. The 32-bit one opened "This application could not be started. Do you want
+to view information about this issue?" and the first program after an update of Wine waited for the answer.
+
+Tests: wineboot -u in a prefix with .NET Framework 4.8 ends after 5 seconds without a window, and programs in C# run after it with
+64 and 32 bit. Wine Mono is still installed in a new prefix. Wine's setupapi tests: the same results as before.
+
+--- a/dlls/setupapi/install.c
++++ b/dlls/setupapi/install.c
+@@ -546,6 +546,19 @@
+ }
+ 
+ 
++/* Microsoft's mscoree.dll, from an installed .NET Framework. Wine's own one is registered to install Wine Mono, which isn't
++ * needed then, and Microsoft's 32-bit one opens a message box in DllRegisterServer when there is no .NET Framework 2.0. */
++static BOOL is_native_mscoree( HMODULE module, const WCHAR *path )
++{
++    static const char builtin_signature[] = "Wine builtin DLL";
++    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)module;
++    const WCHAR *name = wcsrchr( path, '\\' );
++
++    if (wcsicmp( name ? name + 1 : path, L"mscoree.dll" )) return FALSE;
++    return dos->e_lfanew < sizeof(*dos) + sizeof(builtin_signature) ||
++           memcmp( dos + 1, builtin_signature, sizeof(builtin_signature) );
++}
++
+ /***********************************************************************
+  *            do_register_dll
+  *
+@@ -626,6 +639,12 @@
+         goto done;
+     }
+ 
++    if (is_native_mscoree( module, path ))
++    {
++        TRACE( "%s is Microsoft's, leaving it alone\n", debugstr_w(path) );
++        goto done;
++    }
++
+     if (flags & FLG_REGSVR_DLLREGISTER)
+     {
+         const char *entry_point = info->unregister ? "DllUnregisterServer" : "DllRegisterServer";
