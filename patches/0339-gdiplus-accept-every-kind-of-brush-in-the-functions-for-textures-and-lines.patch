@@ -1,0 +1,406 @@
+gdiplus: Accept every kind of brush in the functions for textures and lines.
+
+In native gdiplus all brushes have a transform and a wrap mode, and the functions for them don't check the kind of the brush.
+Here they wrote over the end of smaller brushes or crashed. PhotoDemon, a photo editor made with Visual Basic 6, sets the wrap
+mode of a solid brush and ended at its start without a word.
+
+- The functions for the transform and wrap mode of textures and lines use the ones that the brush has. For solid and hatch
+  brushes, which have none here, there's nothing to do.
+- The functions for the colours of solid and hatch brushes leave other brushes alone.
+- GdipRotateLineTransform works; it was a stub.
+
+Tests: tests/gdiplus/brushtype.c calls each function with all five kinds of brushes, against Windows 11.
+
+--- a/dlls/gdiplus/brush.c
++++ b/dlls/gdiplus/brush.c
+@@ -35,6 +35,31 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(gdiplus);
+ 
++/* In native gdiplus every brush has a transform and a wrap mode, whatever its kind, and the functions for them don't check the
++ * kind. Programs pass e.g. a solid brush to GdipSetTextureWrapMode and expect Ok. Here the brushes that don't use them
++ * have none: there is nothing to set then, and the default to get. */
++static GpMatrix *get_brush_transform(GpBrush *brush)
++{
++    switch (brush->bt)
++    {
++    case BrushTypeTextureFill:    return &((GpTexture *)brush)->transform;
++    case BrushTypeLinearGradient: return &((GpLineGradient *)brush)->transform;
++    case BrushTypePathGradient:   return &((GpPathGradient *)brush)->transform;
++    default:                      return NULL;
++    }
++}
++
++static GpWrapMode *get_brush_wrap_mode(GpBrush *brush)
++{
++    switch (brush->bt)
++    {
++    case BrushTypeTextureFill:    return &((GpTexture *)brush)->imageattributes->wrap;
++    case BrushTypeLinearGradient: return &((GpLineGradient *)brush)->wrap;
++    case BrushTypePathGradient:   return &((GpPathGradient *)brush)->wrap;
++    default:                      return NULL;
++    }
++}
++
+ /******************************************************************************
+  * GdipCloneBrush [GDIPLUS.@]
+  */
+@@ -985,7 +1010,7 @@
+ 
+     if(!brush || !backcol)  return InvalidParameter;
+ 
+-    *backcol = brush->backcol;
++    *backcol = brush->brush.bt == BrushTypeHatchFill ? brush->backcol : 0xff000000;
+ 
+     return Ok;
+ }
+@@ -996,7 +1021,7 @@
+ 
+     if(!brush || !forecol)  return InvalidParameter;
+ 
+-    *forecol = brush->forecol;
++    *forecol = brush->brush.bt == BrushTypeHatchFill ? brush->forecol : 0xff000000;
+ 
+     return Ok;
+ }
+@@ -1007,7 +1032,7 @@
+ 
+     if(!brush || !hatchstyle)  return InvalidParameter;
+ 
+-    *hatchstyle = brush->hatchstyle;
++    *hatchstyle = brush->brush.bt == BrushTypeHatchFill ? brush->hatchstyle : HatchStyleHorizontal;
+ 
+     return Ok;
+ }
+@@ -1056,7 +1081,7 @@
+     if(!line || !usinggamma)
+         return InvalidParameter;
+ 
+-    *usinggamma = line->gamma;
++    *usinggamma = line->brush.bt == BrushTypeLinearGradient && line->gamma;
+ 
+     return Ok;
+ }
+@@ -1246,7 +1271,7 @@
+ 
+     TRACE("(%p,%p,%p)\n", grad, argb, count);
+ 
+-    if(!grad || !argb || !count || (*count < grad->path->pathdata.Count) || grad->brush.bt != BrushTypePathGradient)
++    if(!grad || !argb || !count || grad->brush.bt != BrushTypePathGradient || (*count < grad->path->pathdata.Count))
+         return InvalidParameter;
+ 
+     for (i=0; i<grad->path->pathdata.Count; i++)
+@@ -1298,7 +1323,7 @@
+     if(!sf || !argb)
+         return InvalidParameter;
+ 
+-    *argb = sf->color;
++    *argb = sf->brush.bt == BrushTypeSolidColor ? sf->color : 0;
+ 
+     return Ok;
+ }
+@@ -1310,7 +1335,7 @@
+ {
+     TRACE("(%p, %p)\n", brush, image);
+ 
+-    if(!brush || !image)
++    if(!brush || !image || brush->brush.bt != BrushTypeTextureFill)
+         return InvalidParameter;
+ 
+     return GdipCloneImage(brush->image, image);
+@@ -1321,12 +1346,15 @@
+  */
+ GpStatus WINGDIPAPI GdipGetTextureTransform(GpTexture *brush, GpMatrix *matrix)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p, %s)\n", brush, debugstr_matrix(matrix));
+ 
+     if(!brush || !matrix)
+         return InvalidParameter;
+ 
+-    *matrix = brush->transform;
++    if ((transform = get_brush_transform(&brush->brush))) *matrix = *transform;
++    else GdipSetMatrixElements(matrix, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+ 
+     return Ok;
+ }
+@@ -1336,12 +1364,15 @@
+  */
+ GpStatus WINGDIPAPI GdipGetTextureWrapMode(GpTexture *brush, GpWrapMode *wrapmode)
+ {
++    GpWrapMode *wrap;
++
+     TRACE("(%p, %p)\n", brush, wrapmode);
+ 
+     if(!brush || !wrapmode)
+         return InvalidParameter;
+ 
+-    *wrapmode = brush->imageattributes->wrap;
++    wrap = get_brush_wrap_mode(&brush->brush);
++    *wrapmode = wrap ? *wrap : WrapModeTile;
+ 
+     return Ok;
+ }
+@@ -1352,12 +1383,17 @@
+ GpStatus WINGDIPAPI GdipMultiplyTextureTransform(GpTexture* brush,
+     GDIPCONST GpMatrix *matrix, GpMatrixOrder order)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p, %s, %d)\n", brush, debugstr_matrix(matrix), order);
+ 
+     if(!brush || !matrix)
+         return InvalidParameter;
+ 
+-    return GdipMultiplyMatrix(&brush->transform, matrix, order);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipMultiplyMatrix(transform, matrix, order);
+ }
+ 
+ /******************************************************************************
+@@ -1365,12 +1401,17 @@
+  */
+ GpStatus WINGDIPAPI GdipResetTextureTransform(GpTexture* brush)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p)\n", brush);
+ 
+     if(!brush)
+         return InvalidParameter;
+ 
+-    return GdipSetMatrixElements(&brush->transform, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipSetMatrixElements(transform, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+ }
+ 
+ /******************************************************************************
+@@ -1379,12 +1420,17 @@
+ GpStatus WINGDIPAPI GdipScaleTextureTransform(GpTexture* brush,
+     REAL sx, REAL sy, GpMatrixOrder order)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p, %.2f, %.2f, %d)\n", brush, sx, sy, order);
+ 
+     if(!brush)
+         return InvalidParameter;
+ 
+-    return GdipScaleMatrix(&brush->transform, sx, sy, order);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipScaleMatrix(transform, sx, sy, order);
+ }
+ 
+ GpStatus WINGDIPAPI GdipSetLineBlend(GpLineGradient *brush,
+@@ -1950,7 +1996,7 @@
+     if(!sf)
+         return InvalidParameter;
+ 
+-    sf->color = get_dark_dialog_color(argb);
++    if (sf->brush.bt == BrushTypeSolidColor) sf->color = get_dark_dialog_color(argb);
+     return Ok;
+ }
+ 
+@@ -1960,12 +2006,14 @@
+ GpStatus WINGDIPAPI GdipSetTextureTransform(GpTexture *texture,
+     GDIPCONST GpMatrix *matrix)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p, %s)\n", texture, debugstr_matrix(matrix));
+ 
+     if(!texture || !matrix)
+         return InvalidParameter;
+ 
+-    texture->transform = *matrix;
++    if ((transform = get_brush_transform(&texture->brush))) *transform = *matrix;
+ 
+     return Ok;
+ }
+@@ -1977,12 +2025,14 @@
+  */
+ GpStatus WINGDIPAPI GdipSetTextureWrapMode(GpTexture *brush, GpWrapMode wrapmode)
+ {
++    GpWrapMode *wrap;
++
+     TRACE("(%p, %d)\n", brush, wrapmode);
+ 
+     if(!brush)
+         return InvalidParameter;
+ 
+-    brush->imageattributes->wrap = wrapmode;
++    if ((wrap = get_brush_wrap_mode(&brush->brush))) *wrap = wrapmode;
+ 
+     return Ok;
+ }
+@@ -2020,12 +2070,17 @@
+ GpStatus WINGDIPAPI GdipRotateTextureTransform(GpTexture* brush, REAL angle,
+     GpMatrixOrder order)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p, %.2f, %d)\n", brush, angle, order);
+ 
+     if(!brush)
+         return InvalidParameter;
+ 
+-    return GdipRotateMatrix(&brush->transform, angle, order);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipRotateMatrix(transform, angle, order);
+ }
+ 
+ GpStatus WINGDIPAPI GdipSetLineLinearBlend(GpLineGradient *brush, REAL focus,
+@@ -2126,35 +2181,45 @@
+ 
+ GpStatus WINGDIPAPI GdipResetLineTransform(GpLineGradient *brush)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p)\n", brush);
+ 
+     if(!brush)
+         return InvalidParameter;
+ 
+-    return GdipSetMatrixElements(&brush->transform, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipSetMatrixElements(transform, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+ }
+ 
+ GpStatus WINGDIPAPI GdipSetLineTransform(GpLineGradient *brush,
+     GDIPCONST GpMatrix *matrix)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p,%s)\n", brush,  debugstr_matrix(matrix));
+ 
+     if(!brush || !matrix)
+         return InvalidParameter;
+ 
+-    brush->transform = *matrix;
++    if ((transform = get_brush_transform(&brush->brush))) *transform = *matrix;
+ 
+     return Ok;
+ }
+ 
+ GpStatus WINGDIPAPI GdipGetLineTransform(GpLineGradient *brush, GpMatrix *matrix)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p,%s)\n", brush, debugstr_matrix(matrix));
+ 
+     if(!brush || !matrix)
+         return InvalidParameter;
+ 
+-    *matrix = brush->transform;
++    if ((transform = get_brush_transform(&brush->brush))) *matrix = *transform;
++    else GdipSetMatrixElements(matrix, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+ 
+     return Ok;
+ }
+@@ -2162,17 +2227,24 @@
+ GpStatus WINGDIPAPI GdipScaleLineTransform(GpLineGradient *brush, REAL sx, REAL sy,
+     GpMatrixOrder order)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p,%0.2f,%0.2f,%u)\n", brush, sx, sy, order);
+ 
+     if(!brush)
+         return InvalidParameter;
+ 
+-    return GdipScaleMatrix(&brush->transform, sx, sy, order);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipScaleMatrix(transform, sx, sy, order);
+ }
+ 
+ GpStatus WINGDIPAPI GdipMultiplyLineTransform(GpLineGradient *brush,
+     GDIPCONST GpMatrix *matrix, GpMatrixOrder order)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p,%s,%u)\n", brush, debugstr_matrix(matrix), order);
+ 
+     if(!brush)
+@@ -2181,18 +2253,26 @@
+     if(!matrix)
+         return Ok;
+ 
+-    return GdipMultiplyMatrix(&brush->transform, matrix, order);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipMultiplyMatrix(transform, matrix, order);
+ }
+ 
+ GpStatus WINGDIPAPI GdipTranslateLineTransform(GpLineGradient *brush,
+         REAL dx, REAL dy, GpMatrixOrder order)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p,%f,%f,%d)\n", brush, dx, dy, order);
+ 
+     if(!brush)
+         return InvalidParameter;
+ 
+-    return GdipTranslateMatrix(&brush->transform, dx, dy, order);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipTranslateMatrix(transform, dx, dy, order);
+ }
+ 
+ /******************************************************************************
+@@ -2201,12 +2281,17 @@
+ GpStatus WINGDIPAPI GdipTranslateTextureTransform(GpTexture* brush, REAL dx, REAL dy,
+     GpMatrixOrder order)
+ {
++    GpMatrix *transform;
++
+     TRACE("(%p, %.2f, %.2f, %d)\n", brush, dx, dy, order);
+ 
+     if(!brush)
+         return InvalidParameter;
+ 
+-    return GdipTranslateMatrix(&brush->transform, dx, dy, order);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
++
++    return GdipTranslateMatrix(transform, dx, dy, order);
+ }
+ 
+ GpStatus WINGDIPAPI GdipGetLineRect(GpLineGradient *brush, GpRectF *rect)
+@@ -2246,15 +2331,15 @@
+ GpStatus WINGDIPAPI GdipRotateLineTransform(GpLineGradient* brush,
+     REAL angle, GpMatrixOrder order)
+ {
+-    static int calls;
++    GpMatrix *transform;
+ 
+-    TRACE("(%p,%0.2f,%u)\n", brush, angle, order);
++    TRACE("(%p, %.2f, %d)\n", brush, angle, order);
+ 
+-    if(!brush || brush->brush.bt != BrushTypeLinearGradient)
++    if(!brush)
+         return InvalidParameter;
+ 
+-    if(!(calls++))
+-        FIXME("(%p, %.2f, %d) stub\n", brush, angle, order);
++    if (!(transform = get_brush_transform(&brush->brush)))
++        return Ok;
+ 
+-    return NotImplemented;
++    return GdipRotateMatrix(transform, angle, order);
+ }

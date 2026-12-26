@@ -87,6 +87,8 @@ Details for each app, and the known problems: [docs/STATUS.md](docs/STATUS.md).
 - **AI assistants can work in the Adobe apps.** `lindobe mcp setup` connects Claude, Cursor and other MCP clients to
   Photoshop, Illustrator, InDesign, Premiere, After Effects, Audition, Animate, Media Encoder, Bridge, Acrobat,
   Lightroom and Lightroom Classic, mostly through community projects; see [AI assistants](docs/MCP.md).
+- **Your own programs can control the apps, too,** from outside: C++, VBScript, Visual Basic 6 or .NET.
+  [What they need](docs/OWN-TOOLS.md).
 - **Not affiliated with Adobe.** "Adobe", "Photoshop", "Illustrator", "Premiere Pro", "Audition" and "Creative
   Cloud" are trademarks of Adobe Inc., used here only to say which programs LinDobe runs.
 
