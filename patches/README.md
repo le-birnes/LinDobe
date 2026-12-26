@@ -716,3 +716,10 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   none after. Wine's comctl32 test trackbar: no failures.
 - 0342 (2026-12-26): new; gdiplus draws the toggle buttons of Lightroom's HDR and panorama dialogs in the shades of the dark
   palette, only in views that were filled with its dialog colour (see 0306). Wine's gdiplus tests graphics and pen: no failures.
+- 0343 (2026-12-26): new, follow-up to 0306; gdi32 calls get_dark_dialog_text in ExtTextOutW, no longer in SetTextColor, which
+  is also used to copy a monochrome mask in DrawState. tests/misc/greytext.c as lightroom.exe: 4 of 20 checks wrong before, none
+  after (with 0344). In Lightroom Classic's Export, HDR and Preferences windows only greyed-out texts and group titles
+  differ. Wine's gdi32 tests dc, font, bitmap and metafile: no failures before and after.
+- 0344 (2026-12-26): new, follow-up to 0176; DrawState embosses only if the highlight is lighter and the shadow darker than the
+  face, and one of them clearly (can_emboss). Wine's and Windows' own colours keep the embossed text. tests/misc/greytext.c. Wine's
+  user32 tests uitools, static, menu, listbox, combo and edit, comctl32 test button: nothing new fails.
