@@ -706,3 +706,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0339 (2026-12-26): new; gdiplus' functions for texture and line brushes check the kind of the brush before they use it, and
   GdipRotateLineTransform is implemented. tests/gdiplus/brushtype.c: crashes before, the values of Windows 11 after. PhotoDemon
   2025.12 starts and draws. Wine's gdiplus tests: no failures before and after.
+- 0340 (2026-12-26): new; setupapi doesn't call DllRegisterServer of Microsoft's mscoree.dll, which wine.inf lists for Wine Mono. The
+  32-bit one of .NET Framework 4.8 opened a message box, and the first program after an update waited for it. wineboot -u: 5 s without
+  a window. Wine Mono is still installed in new prefixes. Wine's setupapi tests: the same before and after.
+- 0157 (changed 2026-12-26): its line about the file descriptors is printed with WINEDEBUG=+server only. It was an error message in
+  every process and filled the logs.

@@ -4,7 +4,7 @@ patches/neutron-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
 # neutron-fd-floor
 #
 # Touches: dlls/ntdll/unix/server.c only. Kill switch: NEUTRON_FD_HIGH=0. Log: one
-# "neutron-fdhigh: gate NEUTRON_FD_HIGH resolved to N (floor 1024)" err line per process.
+# "neutron-fdhigh: gate NEUTRON_FD_HIGH resolved to N (floor 1024)" line per process with WINEDEBUG=+server (always in Neutron).
 #
 # WHAT THE REPORTER SAW (GitHub Neutron#46, Lightroom Classic 15.6, Ubuntu Studio 26.10, kernel 7.3, KDE Wayland, Intel UHD 770 +
 # RTX 4070 Laptop, runtime 172): "Hangs when first Importing due to Auto Culling Tooltip" -- the tip shows without its
@@ -77,7 +77,7 @@ patches/neutron-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
 +    {
 +        const char *e = getenv( "NEUTRON_FD_HIGH" );
 +        on = !(e && e[0] == '0');
-+        ERR( "neutron-fdhigh: gate NEUTRON_FD_HIGH resolved to %d (floor %d)\n", on, NEUTRON_FD_FLOOR );
++        TRACE( "neutron-fdhigh: gate NEUTRON_FD_HIGH resolved to %d (floor %d)\n", on, NEUTRON_FD_FLOOR );
 +    }
 +    return on;
 +}
