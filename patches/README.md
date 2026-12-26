@@ -711,3 +711,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   a window. Wine Mono is still installed in new prefixes. Wine's setupapi tests: the same before and after.
 - 0157 (changed 2026-12-26): its line about the file descriptors is printed with WINEDEBUG=+server only. It was an error message in
   every process and filled the logs.
+- 0341 (2026-12-26): new; comctl32's trackbar releases a capture without a drag after WM_SETFOCUS and when the button goes up.
+  Lightroom Classic calls SetCapture for its sliders at every WM_SETFOCUS. tests/misc/slidercap.c: 2 of 4 cases wrong before,
+  none after. Wine's comctl32 test trackbar: no failures.
+- 0342 (2026-12-26): new; gdiplus draws the toggle buttons of Lightroom's HDR and panorama dialogs in the shades of the dark
+  palette, only in views that were filled with its dialog colour (see 0306). Wine's gdiplus tests graphics and pen: no failures.

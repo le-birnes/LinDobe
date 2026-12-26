@@ -1,0 +1,151 @@
+gdiplus: Lightroom's own toggle buttons in a dark palette.
+
+The projections in "Panorama Merge Preview" and the deghost amounts in "HDR Merge Preview" are no buttons but views that
+Lightroom Classic paints in fixed light greys, with the text in the system colour: light text on a light button in a dark
+palette. Paint them in the shades of the push buttons in uxtheme, the selected one darker than the dialog.
+
+Only in lightroom.exe, and only in a view that was filled with the dialog colour of the dark palette before (see 0306).
+The main window has neutral greys and stays as it is.
+---
+--- a/dlls/gdiplus/gdiplus_private.h
++++ b/dlls/gdiplus/gdiplus_private.h
+@@ -312,6 +312,7 @@
+     int temp_hbitmap_height;
+     BYTE *temp_bits;
+     HDC temp_hdc;
++    BOOL dark_dialog; /* a view in a dialog of Lightroom with a dark palette */
+ };
+ 
+ struct GpBrush{
+--- a/dlls/gdiplus/graphics.c
++++ b/dlls/gdiplus/graphics.c
+@@ -4568,14 +4568,72 @@
+     return GdipDrawPie(graphics,pen,(REAL)x,(REAL)y,(REAL)width,(REAL)height,startAngle,sweepAngle);
+ }
+ 
++static ARGB colorref_to_argb(COLORREF color)
++{
++    return 0xff000000 | (GetRValue(color) << 16) | (GetGValue(color) << 8) | GetBValue(color);
++}
++
++/* The dark palette for the dialogs of Lightroom has slightly more blue than red and green, see gdi32. */
++static BOOL is_dark_lightroom(void)
++{
++    static int is_lightroom = -1;
++    COLORREF face;
++
++    if (is_lightroom == -1)
++    {
++        WCHAR path[MAX_PATH], *name;
++        DWORD len = GetModuleFileNameW(0, path, ARRAY_SIZE(path));
++
++        name = len && len < ARRAY_SIZE(path) ? wcsrchr(path, '\\') : NULL;
++        is_lightroom = name && !wcsicmp(name + 1, L"lightroom.exe");
++    }
++    if (!is_lightroom) return FALSE;
++    face = GetSysColor(COLOR_BTNFACE);
++    return GetRValue(face) < 128 && GetRValue(face) == GetGValue(face) &&
++           GetBValue(face) > GetRValue(face) && GetBValue(face) <= GetRValue(face) + 2;
++}
++
++/* Lightroom draws the toggle buttons of its merge dialogs (HDR, panorama) itself, in fixed light greys. The text has
++ * the system colour, which is light in a dark palette. The shades are those of the push buttons in uxtheme. */
++static BOOL get_dark_button_brush(const GpGraphics *graphics, const GpBrush *brush, GpSolidFill *dark)
++{
++    COLORREF face;
++    int diff, r, g, b;
++
++    if (!graphics || !graphics->dark_dialog || !brush || brush->bt != BrushTypeSolidColor) return FALSE;
++    switch (((const GpSolidFill *)brush)->color)
++    {
++    case 0xffeaeaea: diff = 20; break;  /* normal */
++    case 0xfff4f4f4: diff = 30; break;  /* under the mouse */
++    case 0xffd8d8d8: diff = -15; break; /* selected */
++    case 0xff919191: diff = 42; break;  /* border */
++    default: return FALSE;
++    }
++    face = GetSysColor(COLOR_BTNFACE);
++    r = max(0, min(255, GetRValue(face) + diff));
++    g = max(0, min(255, GetGValue(face) + diff));
++    b = max(0, min(255, GetBValue(face) + diff));
++    *dark = *(const GpSolidFill *)brush;
++    dark->color = 0xff000000 | (r << 16) | (g << 8) | b;
++    return TRUE;
++}
++
+ GpStatus WINGDIPAPI GdipDrawRectangle(GpGraphics *graphics, GpPen *pen, REAL x,
+     REAL y, REAL width, REAL height)
+ {
++    GpSolidFill dark;
++    GpPen dark_pen;
+     GpRectF rect;
+ 
+     TRACE("(%p, %p, %.2f, %.2f, %.2f, %.2f)\n", graphics, pen, x, y, width, height);
+ 
+     set_rect(&rect, x, y, width, height);
++    if (pen && get_dark_button_brush(graphics, pen->brush, &dark))
++    {
++        dark_pen = *pen;
++        dark_pen.brush = &dark.brush;
++        pen = &dark_pen;
++    }
+     return GdipDrawRectangles(graphics, pen, &rect, 1);
+ }
+ 
+@@ -5182,35 +5240,22 @@
+ GpStatus WINGDIPAPI GdipFillRectangle(GpGraphics *graphics, GpBrush *brush,
+     REAL x, REAL y, REAL width, REAL height)
+ {
++    GpSolidFill dark;
+     GpRectF rect;
+ 
+     TRACE("(%p, %p, %.2f, %.2f, %.2f, %.2f)\n", graphics, brush, x, y, width, height);
+ 
+     set_rect(&rect, x, y, width, height);
++    if (get_dark_button_brush(graphics, brush, &dark)) brush = &dark.brush;
+     return GdipFillRectangles(graphics, brush, &rect, 1);
+ }
+ 
+-/* Lightroom paints the scroll bars of its dialogs in a fixed light grey. The dark palette for its dialogs has slightly
+- * more blue than red and green, see gdi32. */
++/* Lightroom paints the scroll bars of its dialogs in a fixed light grey. */
+ static BOOL is_light_scroll_bar(const GpBrush *brush, INT width, INT height)
+ {
+-    static int is_lightroom = -1;
+-    COLORREF face;
+-
+     if (!brush || brush->bt != BrushTypeSolidColor || ((const GpSolidFill *)brush)->color != 0xfff0f0f0) return FALSE;
+     if (min(width, height) > 24 || max(width, height) < 4 * min(width, height)) return FALSE;
+-
+-    if (is_lightroom == -1)
+-    {
+-        WCHAR path[MAX_PATH], *name;
+-        DWORD len = GetModuleFileNameW(0, path, ARRAY_SIZE(path));
+-
+-        name = len && len < ARRAY_SIZE(path) ? wcsrchr(path, '\\') : NULL;
+-        is_lightroom = name && !wcsicmp(name + 1, L"lightroom.exe");
+-    }
+-    face = GetSysColor(COLOR_BTNFACE);
+-    return is_lightroom && GetRValue(face) < 128 && GetRValue(face) == GetGValue(face) &&
+-           GetBValue(face) > GetRValue(face) && GetBValue(face) <= GetRValue(face) + 2;
++    return is_dark_lightroom();
+ }
+ 
+ GpStatus WINGDIPAPI GdipFillRectangleI(GpGraphics *graphics, GpBrush *brush,
+@@ -5224,12 +5269,13 @@
+     set_rect(&rect, x, y, width, height);
+     if (is_light_scroll_bar(brush, width, height))
+     {
+-        COLORREF color = GetSysColor(COLOR_SCROLLBAR);
+-
+         dark = *(GpSolidFill *)brush;
+-        dark.color = 0xff000000 | (GetRValue(color) << 16) | (GetGValue(color) << 8) | GetBValue(color);
++        dark.color = colorref_to_argb(GetSysColor(COLOR_SCROLLBAR));
+         brush = &dark.brush;
+     }
++    else if (graphics && !graphics->dark_dialog && brush && brush->bt == BrushTypeSolidColor &&
++             ((GpSolidFill *)brush)->color == colorref_to_argb(GetSysColor(COLOR_BTNFACE)))
++        graphics->dark_dialog = is_dark_lightroom();
+     return GdipFillRectangles(graphics, brush, &rect, 1);
+ }
+ 

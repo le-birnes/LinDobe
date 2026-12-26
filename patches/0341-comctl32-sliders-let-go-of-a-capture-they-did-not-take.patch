@@ -1,0 +1,65 @@
+comctl32: Sliders let go of a mouse capture they did not take.
+
+Lightroom Classic sets the capture to a slider whenever it gets the focus, also when that is only because its dialog
+was activated. The slider released it only at the end of a drag or a page step. In "Panorama Merge Preview" the slider
+is the first control and gets the focus when the dialog is activated by a click. With its value at the minimum a click
+outside of it starts neither, so every click in the dialog went to the slider, until the user clicked on its thumb.
+
+Release a capture without a drag after the focus change, so that the click that activates the dialog reaches the control
+under the pointer, and always when the button goes up.
+---
+--- a/dlls/comctl32/trackbar.c
++++ b/dlls/comctl32/trackbar.c
+@@ -65,6 +65,9 @@
+     LPLONG tics;
+ } TRACKBAR_INFO;
+ 
++/* private message, posted to itself */
++#define TB_CHECK_CAPTURE        (WM_USER + 0x7000)
++
+ #define TB_REFRESH_TIMER	1
+ #define TB_REFRESH_DELAY	500
+ 
+@@ -1662,6 +1665,8 @@
+         ReleaseCapture ();
+ 	notify(infoPtr, NM_RELEASEDCAPTURE);
+     }
++    /* a click outside of the control, while the capture was set by somebody else */
++    if (GetCapture () == infoPtr->hwndSelf) ReleaseCapture ();
+ 
+     return 0;
+ }
+@@ -1698,6 +1703,23 @@
+     infoPtr->flags |= TB_IS_FOCUSED;
+     TRACKBAR_InvalidateAll(infoPtr);
+ 
++    /* Lightroom Classic sets the capture to its sliders whenever they get the focus, also when that is because their
++     * dialog was activated. The next click anywhere in the dialog would go to the slider. Posted, because the
++     * capture is set after this returns. */
++    if (GetKeyState (VK_LBUTTON) >= 0)
++        PostMessageW (infoPtr->hwndSelf, TB_CHECK_CAPTURE, 0, 0);
++
++    return 0;
++}
++
++
++static LRESULT
++TRACKBAR_CheckCapture (const TRACKBAR_INFO *infoPtr)
++{
++    if (!(infoPtr->flags & (TB_DRAG_MODE | TB_AUTO_PAGE)) && GetKeyState (VK_LBUTTON) >= 0 &&
++        GetCapture () == infoPtr->hwndSelf)
++        ReleaseCapture ();
++
+     return 0;
+ }
+ 
+@@ -2001,6 +2023,9 @@
+ 	return TRACKBAR_SetUnicodeFormat (infoPtr, (BOOL)wParam);
+ 
+ 
++    case TB_CHECK_CAPTURE:
++        return TRACKBAR_CheckCapture (infoPtr);
++
+     case WM_CAPTURECHANGED:
+         if (hwnd == (HWND)lParam) return 0;
+         return TRACKBAR_CaptureChanged (infoPtr);
