@@ -102,7 +102,7 @@ Details for each app, and the known problems: [docs/STATUS.md](docs/STATUS.md).
   lindobe setup
   ```
 
-  Then see [docs/INSTALL-ARCH.md](docs/INSTALL-ARCH.md). The AUR packages are still waiting for registration.
+  Then see [docs/INSTALL-ARCH.md](docs/INSTALL-ARCH.md). LinDobe isn't on the AUR yet.
 - **Gentoo:** the `::snakebyte` overlay, maintained outside this project. See
   [docs/INSTALL-GENTOO.md](docs/INSTALL-GENTOO.md).
 - **Build it yourself, any distribution:** [docs/INSTALL.md](docs/INSTALL.md).

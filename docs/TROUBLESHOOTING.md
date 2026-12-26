@@ -15,7 +15,7 @@ First steps for any problem:
 
 | Symptom | What to do |
 |---|---|
-| `no LinDobe runtime` | Install the `lindobe-bin`/`lindobe` package, or run `scripts/build-wine.sh` |
+| `no LinDobe runtime` | Install LinDobe again (the Flatpak or the Arch package), or run `scripts/build-wine.sh` |
 | The Creative Cloud installer stays on "Loading..." | `lindobe setup` installs wine-gecko; run it again and check its output |
 | The sign-in window is blank or white | Close it, `lindobe fix-signin`, then `lindobe cc` |
 | Adobe says you have too many devices | Since 0.5.3 the page draws. Choose a device to sign out of there, or do it at [account.adobe.com](https://account.adobe.com). The page's Quit button does nothing yet: close it with the X on the window. Before 0.5.4 the Flatpak counted as a separate device from a native install on the same computer |
