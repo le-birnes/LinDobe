@@ -240,9 +240,11 @@ for a in "$@"; do
 done
 # Creative Cloud (Chromium): with GPU vsync a page change can stay off screen until a repaint.
 [ "$cmd" = cc ] && args=(--disable-gpu-vsync "${args[@]}")
-# Wine's Wayland driver shows only what a window's own process draws, and Chromium draws in a separate GPU process: the
-# window stayed black. Draw in the main process, without the GPU (with it, the window is black there too).
-[ "$cmd" = cc ] && aw_prefix_wayland && args=(--in-process-gpu --disable-gpu "${args[@]}")
+# Wine's Wayland driver shows only what a window's own process draws, and Chromium draws in a separate GPU process:
+# Creative Cloud's window and the map in Lightroom Classic's Map module stayed black. Draw in the main process, without
+# the GPU (with it, Creative Cloud is black there too and Lightroom Classic freezes). Lightroom Classic hands the options
+# to its Chromium and goes on using the GPU for photos.
+case "$cmd" in cc|lightroomclassic) aw_prefix_wayland && args=(--in-process-gpu --disable-gpu "${args[@]}") ;; esac
 prefix_uses_x11() {
   local drivers
   drivers=$(wine reg query 'HKCU\Software\Wine\Drivers' /v Graphics 2>/dev/null) || return 1

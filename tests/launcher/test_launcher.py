@@ -217,6 +217,13 @@ class LauncherTests(unittest.TestCase):
         self.run_script('bin/lindobe', 'photoshop')
         self.assertNotIn('--disable-gpu', self.launches()[-1][1])
 
+    def test_lightroom_map_draws_in_its_own_process_only_on_wayland(self):   # the map is black otherwise
+        photo = 'Z:' + str(self.file).replace('/', '\\')
+        for driver, own in (('x11', []), ('wayland', ['--in-process-gpu', '--disable-gpu'])):
+            (self.prefix / 'user.reg').write_text(f'[Software\\\\Wine\\\\Drivers] 1\n"Graphics"="{driver}"\n')
+            self.run_script('bin/lindobe', 'lightroomclassic', self.file)
+            self.assertEqual(self.launches()[-1][1][1:], own + [photo])
+
     def test_new_app_does_not_wait(self):
         self.run_script('bin/lindobe', 'photoshop', self.file)
         self.assertEqual(self.calls('sleep'), [])
