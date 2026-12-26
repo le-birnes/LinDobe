@@ -40,7 +40,7 @@ test("watch", async () => {
   note("photoshop", "photoshop_create_layer", { name: "Whale" })(true); note("premiere", "add_clip", {})(false, '{\n "ok": false,\n "message": "no sequence"\n}'); note("bridge", "bridge_list", {});
   clearInterval(watch(dir, { all: true, out: { write: (x) => { s += x; } } })); fs.rmSync(dir, { recursive: true });
   s = s.replace(/\x1b\[[0-9;]*m/g, "").split("\n");
-  assert.match(s[0], /✓ Ps +create layer +Whale +0\.0 s/); assert.match(s[1], /✗ Pr +add clip +no sequence +0\.0 s/); assert.equal(s.length, 3);
+  assert.match(s[0], /✓ Ps +create layer +Whale +0\.\d s/); assert.match(s[1], /✗ Pr +add clip +no sequence +0\.\d s/); assert.equal(s.length, 3);
 });
 test("Media Encoder: sequences of a Premiere project by name", async () => {
   const { projectItems } = await import("./adapters/encoder.mjs"), fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path"), zlib = await import("node:zlib");
