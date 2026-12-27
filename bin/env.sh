@@ -42,6 +42,13 @@ export WINEARCH=win64
 export WINEDEBUG="${WINEDEBUG:--all,err+all}"
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-winemenubuilder.exe=d}"
 export FONTCONFIG_FILE="${FONTCONFIG_FILE:-$LINDOBE_SRC/config/fonts.conf}"
+# Wine reads the names of files in the encoding of the locale. If that locale isn't installed (in the Flatpak its language can be
+# missing, on Arch it may never have been generated), or if there is none, that is ASCII, and Wine doesn't find files with accents in
+# their names. Names are UTF-8 on nearly every computer, so use that then. An older encoding that is really set stays.
+if [ "$(locale charmap 2>/dev/null)" = ANSI_X3.4-1968 ]; then
+  if [ -n "${LC_ALL:-}" ]; then export LANG="$LC_ALL"; unset LC_ALL; fi   # it would win over LC_CTYPE
+  export LC_CTYPE=C.UTF-8
+fi
 mkdir -p "$LINDOBE_HOME/logs"
 export DXVK_LOG_PATH="$LINDOBE_HOME/logs"
 # Shader caches in one place: vkd3d-proton otherwise writes vkd3d-proton.cache into whatever folder an app was

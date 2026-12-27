@@ -21,7 +21,8 @@ if any(arg.endswith('gpu-info.py') for arg in args):
     name = 'gpu-info'
 with (root / 'calls.jsonl').open('a') as f:
     f.write(json.dumps([name, args, os.environ['WINEPREFIX'], os.environ['LINDOBE_HOME'],
-                        os.environ.get('WINE_QUOTE_FILES')]) + '\\n')
+                        os.environ.get('WINE_QUOTE_FILES'),
+                        os.environ.get('LC_CTYPE'), os.environ.get('LC_ALL')]) + '\\n')
 if name == 'wine':
     (root / 'wine-cwd').write_text(os.getcwd())
 if name == 'wine' and args == ['tasklist']:
@@ -261,6 +262,17 @@ class LauncherTests(unittest.TestCase):
                          ['Z:' + str(path).replace('/', '\\') for path in (self.file, other)])
         self.assertEqual(self.calls('sleep'), [])
         self.assert_not_killed()
+
+    def test_names_with_accents_without_the_language_of_the_system(self):   # ASCII otherwise, and Wine doesn't find the files
+        self.env['PYTHONCOERCECLOCALE'] = '0'   # Python helps itself in the same way, which would hide a mistake here
+        for given, expected in (({}, 'C.UTF-8'), ({'LANG': 'xx_YY.UTF-8'}, 'C.UTF-8'), ({'LC_ALL': 'xx_YY.UTF-8'}, 'C.UTF-8'),
+                                ({'LC_ALL': 'C', 'LC_CTYPE': 'xx_YY.UTF-8'}, 'C.UTF-8'), ({'LANG': 'C.UTF-8'}, None)):
+            for name in ('LANG', 'LC_ALL', 'LC_CTYPE'):
+                self.env.pop(name, None)
+            self.env.update(given)
+            with self.subTest(given):
+                self.run_script('bin/lindobe', 'photoshop', self.file)
+                self.assertEqual(self.launches()[-1][5:], [expected, None])
 
     def test_files_get_quotes_as_from_explorer_but_not_for_your_own_programs(self):   # 0360, Lightroom Classic
         self.run_script('bin/lindobe', 'lightroomclassic', self.file)
