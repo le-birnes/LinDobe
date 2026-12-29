@@ -804,3 +804,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0363 (2026-12-27): new; PeekMessage( PM_NOREMOVE ) reports a DDE message that can't be unpacked instead of looking for the next
   one: it stayed in the queue and was found again and again. One empty WM_DDE_EXECUTE was enough to hang a program. Found while
   looking for other loops of the kind of 0362. tests/misc/peekgone.c, "dde".
+- 0367 (2026-12-29): new; Hyprland can describe a tile as both tiled and maximized. Keep the tiled state so Wine
+  uses the assigned size without learning it as the monitor's work area. Photoshop's menu was clipped above
+  the window and the same space appeared below its contents. Test: tests/misc/tilearea.c.
