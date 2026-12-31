@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Files with accents in their names open on every computer.** Wine reads names in the encoding of your system's language. If that language isn't installed, in the Flatpak for example, a file like "São João.psd" couldn't be found. LinDobe uses UTF-8 then, as nearly every computer does.
+
 ## 0.9.3 - 2026-12-27
 
 - **Plug-in packages open with a double-click.** LinDobe shows what is in a `.ccx` or `.zxp` file and asks, then Adobe's own installer puts it in place. In a terminal: `lindobe plugin`. The new page [Plug-ins and presets](docs/PLUGINS.md) also covers the other kinds of plug-ins.
