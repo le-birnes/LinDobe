@@ -7,9 +7,11 @@ states already agree on NormalState. Explicit state changes and show/hide
 operations still follow the Windows style. Unlike the native Wayland fix
 (0330), X11 already tracks current, pending and desired states.
 
-Candidate for real-world testing; the synthetic baseline passes, so this is
-not yet a confirmed fix. Related symptom also documented in VSTenv Wine
-11.17; this implementation uses LinDobe's existing state bookkeeping.
+Real Lightroom testing observed nine guard hits and no immediate
+re-minimizations across eight observed restores. The synthetic smoke test
+passes with and without the patch and does not reproduce the race.
+Related symptom also documented in VSTenv Wine 11.17; this implementation
+uses LinDobe's existing state bookkeeping.
 
 --- a/dlls/winex11.drv/window.c
 +++ b/dlls/winex11.drv/window.c
