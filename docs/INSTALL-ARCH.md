@@ -70,8 +70,8 @@ sudo pacman -S --needed base-devel git ccache mingw-w64-gcc ffmpeg libcups libgp
 Download the package, then install the file. pacman fetches the dependencies:
 
 ```sh
-curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.9.3/lindobe-0.9.3-1-x86_64.pkg.tar.zst
-sudo pacman -U lindobe-0.9.3-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/le-birnes/LinDobe/releases/download/v0.9.4/lindobe-0.9.4-1-x86_64.pkg.tar.zst
+sudo pacman -U lindobe-0.9.4-1-x86_64.pkg.tar.zst
 ```
 
 (Giving pacman the web address directly fails: it then asks for a signature file, and the release doesn't have one.)
