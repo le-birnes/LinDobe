@@ -1,4 +1,4 @@
-/* Reproduce an app that changes its frame during activation (e.g. Lightroom).
+/* Smoke-test frame refreshes during activation (e.g. Lightroom).
  * Run in an isolated Wine prefix and use the desktop's X11 minimise/activate.
  * x86_64-w64-mingw32-gcc -O2 -Wall -o x11restore.exe x11restore.c -luser32
  */
