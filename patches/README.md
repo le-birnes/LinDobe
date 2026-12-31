@@ -808,3 +808,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   Lightroom Classic's filmstrip is one child window as wide as all its photos (118 pixels each at 4K) and is scrolled by moving it,
   so it ended at photo 278. A long grid would end the same way in height. Wine's test notes that Windows 7 doesn't cut the size;
   what Windows does with a child's position isn't known. tests/misc/widechild.c: 16 of 17 checks failed before, none after.
+- 0365 (2026-12-28): new, follow-up to 0331; winewayland exports its toplevels with xdg-foreign and comdlg32 passes the handle to the
+  portal as wayland:HANDLE. The handle is in the name of a window property (__wine_wayland_handle:...), which the server frees with
+  the window. tests/misc/hostdlg.c with GTK's portal: a click on the owner covered the dialog before, on GNOME 50, and doesn't now,
+  nor on COSMIC 1.12. xdg-desktop-portal-cosmic doesn't use the parent. Wine's tests filedlg and itemdlg: no failures.
