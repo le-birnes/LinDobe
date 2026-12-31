@@ -812,6 +812,11 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   portal as wayland:HANDLE. The handle is in the name of a window property (__wine_wayland_handle:...), which the server frees with
   the window. tests/misc/hostdlg.c with GTK's portal: a click on the owner covered the dialog before, on GNOME 50, and doesn't now,
   nor on COSMIC 1.12. xdg-desktop-portal-cosmic doesn't use the parent. Wine's tests filedlg and itemdlg: no failures.
+- 0366 (2026-12-28): new, from GE-Proton (pull request 946 there); cursor images are shared through a named section, so another
+  process can read a cursor that isn't its own. In native Wayland mode the pointer over an embedded web panel belongs to the
+  app's window, which couldn't draw it. tests/misc/shared-cursor.c. Wine's test cursoricon: 4 checks failed before, none after.
 - 0367 (2026-12-29): new; Hyprland can describe a tile as both tiled and maximized. Keep the tiled state so Wine
   uses the assigned size without learning it as the monitor's work area. Photoshop's menu was clipped above
   the window and the same space appeared below its contents. Test: tests/misc/tilearea.c.
+  Changed 2026-12-31: only with Hyprland (it has globals named hyprland_*). Mutter sends both states for every maximized window,
+  and none was maximized any more. tests/misc/showmax.c on Mutter, KWin and Sway, tilearea.c on Hyprland 0.57.2.

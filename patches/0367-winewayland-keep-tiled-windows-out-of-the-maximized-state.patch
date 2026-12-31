@@ -1,19 +1,48 @@
-Subject: [PATCH] winewayland: Keep tiled windows out of the maximized state
+winewayland: Keep Hyprland's tiled windows out of the maximized state.
 
 Hyprland reports maximized and tiled together for some tiled windows.
 Learning the tile size as the monitor work area makes Photoshop lay out
 its custom frame relative to the wrong origin. Keep the tiled state
 and use its size without reporting a maximized window to Win32.
 
+Only with Hyprland, known by its own protocols: Mutter (GNOME) reports both
+states for a window that really is maximized, and would lose it.
+
+Tests: tests/misc/tilearea.c (Hyprland), tests/misc/showmax.c (GNOME, KDE).
+
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -196,6 +196,7 @@
+     struct wl_data_device_manager *wl_data_device_manager;
+     struct xdg_toplevel_icon_manager_v1 *xdg_toplevel_icon_manager_v1;
+     struct zxdg_exporter_v2 *zxdg_exporter_v2;
++    BOOL maximized_tiles; /* the compositor is Hyprland, which calls its tiles maximized */
+     struct wp_cursor_shape_manager_v1 *wp_cursor_shape_manager_v1;
+     struct wp_pointer_warp_v1 *wp_pointer_warp_v1;
+     struct wp_alpha_modifier_v1 *wp_alpha_modifier_v1;
+--- a/dlls/winewayland.drv/wayland.c
++++ b/dlls/winewayland.drv/wayland.c
+@@ -237,6 +237,10 @@
+         process_wayland.zxdg_exporter_v2 =
+             wl_registry_bind(registry, id, &zxdg_exporter_v2_interface, 1);
+     }
++    else if (strncmp(interface, "hyprland_", 9) == 0)
++    {
++        process_wayland.maximized_tiles = TRUE;
++    }
+     else if (strcmp(interface, "wp_fractional_scale_manager_v1") == 0)
+     {
+         process_wayland.wp_fractional_scale_manager_v1 =
 --- a/dlls/winewayland.drv/wayland_surface.c
 +++ b/dlls/winewayland.drv/wayland_surface.c
-@@ -206,6 +206,11 @@
+@@ -206,6 +206,12 @@
          }
      }
  
 +    /* Hyprland advertises maximized on tiles as well. A tile has its own
-+     * geometry and must not be used as the monitor work area. */
-+    if (config_state & WAYLAND_SURFACE_CONFIG_STATE_TILED)
++     * geometry and must not be used as the monitor work area. Mutter sends
++     * both states for windows that really are maximized. */
++    if (process_wayland.maximized_tiles && (config_state & WAYLAND_SURFACE_CONFIG_STATE_TILED))
 +        config_state &= ~WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED;
 +
      TRACE("hwnd=%p %dx%d,%#x activated %d\n", hwnd, width, height, config_state, activated);
