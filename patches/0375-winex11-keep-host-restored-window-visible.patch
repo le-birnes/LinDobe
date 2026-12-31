@@ -1,0 +1,38 @@
+winex11: preserve a completed host restore during a frame-only update.
+
+Lightroom Cloud 10.1 on KDE/XWayland sometimes returns to IconicState
+immediately after a panel restore. A Win32 frame refresh must not turn a
+stale WS_MINIMIZE bit into another X11 minimize request when all tracked host
+states already agree on NormalState. Explicit state changes and show/hide
+operations still follow the Windows style. Unlike the native Wayland fix
+(0330), X11 already tracks current, pending and desired states.
+
+Real Lightroom testing observed nine guard hits and no immediate
+re-minimizations across eight observed restores. The synthetic smoke test
+passes with and without the patch and does not reproduce the race.
+Related symptom also documented in VSTenv Wine 11.17; this implementation
+uses LinDobe's existing state bookkeeping.
+
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -4025,7 +4025,19 @@
+ #endif
+     }
+ 
+-    window_set_wm_state( data, get_desired_wm_state( new_style, new_rects ), activate );
++    /* A frame-only update may arrive after the host has restored a window but
++     * before WM_WINE_WINDOW_STATE_CHANGED updates the Win32 minimized style.
++     * Do not turn that stale style into another host minimize request. A real
++     * Win32 state transition, hide or initial show still follows its own style. */
++    if (data->managed && (new_style & (WS_VISIBLE | WS_MINIMIZE)) == (WS_VISIBLE | WS_MINIMIZE) &&
++        !(swp_flags & (SWP_STATECHANGED | SWP_SHOWWINDOW | SWP_HIDEWINDOW)) &&
++        data->current_state.wm_state == NormalState && data->pending_state.wm_state == NormalState &&
++        data->desired_state.wm_state == NormalState && !data->wm_state_serial)
++    {
++        TRACE( "win %p/%lx already restored by host; leaving WM_STATE normal\n", hwnd, data->whole_window );
++        window_set_wm_state( data, NormalState, activate );
++    }
++    else window_set_wm_state( data, get_desired_wm_state( new_style, new_rects ), activate );
+     if (data->pending_state.wm_state != WithdrawnState)
+     {
+         if (!data->wm_state_serial && (swp_flags & (SWP_FRAMECHANGED | SWP_STATECHANGED))) set_wm_hints( data );
