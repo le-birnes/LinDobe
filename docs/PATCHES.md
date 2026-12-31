@@ -324,6 +324,13 @@ to WineHQ; help with that is very welcome.
 | 0365 | winewayland, comdlg32 | Native Wayland mode: the desktop's file dialogs belong to the app's window, as in X11 mode, so a click on the app no longer covers them. COSMIC's own file dialog ignores this so far |
 | 0366 | win32u | Share cursor images across processes so an embedded Chromium panel can keep its pointer when the host owns its Wayland window |
 | 0367 | winewayland | Hyprland's tiled windows keep their compositor-assigned size without being treated as maximized, so Photoshop's menu stays visible |
+| 0368 | imm32, win32u, winex11, user32, comctl32 | Typing Japanese, Chinese and Korean with Fcitx 5 or IBus: the suggestions and the text being composed appear where the text is, in every app |
+| 0369 | gdi32 | Chinese, Japanese and Korean text in edit fields uses the same font as labels and menus |
+| 0370 | riched20 | Rich text fields such as Acrobat's comments show Chinese, Japanese and Korean letters instead of boxes |
+| 0371 | user32 | Acrobat opens a second PDF whose name has Japanese or other non-Western letters. It failed with "Acrobat failed to send a DDE command" |
+| 0372 | win32u | Menus, dialogs and lists show Chinese, Japanese and Korean with the system's fonts. New installations showed boxes, or nothing |
+| 0373 | dwrite | Chinese and Korean text gets its own letter shapes instead of the Japanese ones, with any font that has them |
+| 0374 | winex11 | The running input method is found when the desktop doesn't set `XMODIFIERS`, as KDE with Fcitx 5 on Wayland |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

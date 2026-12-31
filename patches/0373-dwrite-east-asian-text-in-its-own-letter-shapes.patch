@@ -1,0 +1,477 @@
+dwrite: Chinese and Korean text gets its own letter shapes, and any font that has them.
+
+The fallback table knew only "zh-Hans", "zh-Hant" and "ko". Text marked zh-CN, zh-TW, zh-HK or ko-KR, as programs write it, got
+Japanese shapes. The parents of a language are tried now, and text without a language takes the user's.
+
+Without Noto Sans CJK nothing was drawn at all. The fonts that win32u found for the languages (0372) stand in, and a letter that no
+font has no longer takes its neighbours with it.
+
+Tests: Wine's dwrite:font, analyzer and layout.
+
+--- a/dlls/dwrite/analyzer.c
++++ b/dlls/dwrite/analyzer.c
+@@ -224,6 +224,18 @@
+     return script < Script_LastId ? debugstr_fourcc(dwritescripts_properties[script].props.isoScriptCode) : "undefined";
+ }
+ 
++/* The fonts for the East Asian languages: Noto and Source Han, the same font under different names, then the one of
++   Windows. When it is missing, win32u has put a font of the system in its place. The fonts of the other languages
++   are better than nothing, they have most of the characters. */
++#define CJK_JA      L"Noto Sans CJK JP, Noto Sans JP, Source Han Sans JP, Source Han Sans, " \
++                     "Yu Gothic UI, Microsoft YaHei UI, Microsoft JhengHei UI, Malgun Gothic"
++#define CJK_ZH_HANS L"Noto Sans CJK SC, Noto Sans SC, Source Han Sans SC, Source Han Sans CN, " \
++                     "Microsoft YaHei UI, Microsoft JhengHei UI, Yu Gothic UI, Malgun Gothic"
++#define CJK_ZH_HANT L"Noto Sans CJK TC, Noto Sans TC, Source Han Sans TC, Source Han Sans TW, " \
++                     "Microsoft JhengHei UI, Microsoft YaHei UI, Yu Gothic UI, Malgun Gothic"
++#define CJK_KO      L"Noto Sans CJK KR, Noto Sans KR, Source Han Sans KR, Source Han Sans K, " \
++                     "Malgun Gothic, Yu Gothic UI, Microsoft JhengHei UI, Microsoft YaHei UI"
++
+ static const struct fallback_description
+ {
+     const char *ranges;
+@@ -292,7 +304,7 @@
+     { "1100-11FF, 3130-318F, "
+       "3200-321F, 3260-327F, "
+       "A960-A97F, AC00-D7FF, "
+-      "D7B0-D7FF",              L"Noto Sans CJK KR" },
++      "D7B0-D7FF",              CJK_KO },
+ 
+     { "1200-139F, 2D80-2DDF, "
+       "AB00-AB2F",              L"Noto Sans Ethiopic, FreeSerif" },
+@@ -376,7 +388,7 @@
+                                  "DejaVu Sans, FreeMono, FreeSerif" },
+ 
+     /* Enclosed Alphanumerics - 2460-24FF */
+-    { "2460-24FF",              L"Noto Sans Symbols, Noto Sans CJK JP, DejaVu Sans, FreeSans" },
++    { "2460-24FF",              L"Noto Sans Symbols, Noto Sans CJK JP, DejaVu Sans, FreeSans, Yu Gothic UI" },
+ 
+     /* Box Drawing    - 2500-257F
+        Block Elements - 2580-259F */
+@@ -404,10 +416,10 @@
+ 
+     /* CJK Radicals Supplement - 2E80-2EFF */
+ 
+-    { "2E80-2EFF",              L"Noto Sans CJK SC", L"zh-Hans" },
+-    { "2E80-2EFF",              L"Noto Sans CJK TC", L"zh-Hant" },
+-    { "2E80-2EFF",              L"Noto Sans CJK KR", L"ko" },
+-    { "2E80-2EFF",              L"Noto Sans CJK JP" },
++    { "2E80-2EFF",              CJK_ZH_HANS, L"zh-Hans" },
++    { "2E80-2EFF",              CJK_ZH_HANT, L"zh-Hant" },
++    { "2E80-2EFF",              CJK_KO, L"ko" },
++    { "2E80-2EFF",              CJK_JA },
+ 
+     /* Kangxi Radicals             - 2F00-2FDF
+        Ideographic Description     - 2FF0-2FFF
+@@ -424,19 +436,19 @@
+        Enc. Ideographic Supplement - 1F200-1F2FF */
+ 
+ #define CJK_SYMBOLS "2F00-2FDF, 2FF0-312F, 3190-31FF, 3220-325F, 3280-33FF, 1F200-1F2FF"
+-    { CJK_SYMBOLS,              L"Noto Sans CJK SC", L"zh-Hans" },
+-    { CJK_SYMBOLS,              L"Noto Sans CJK TC", L"zh-Hant" },
+-    { CJK_SYMBOLS,              L"Noto Sans CJK KR", L"ko" },
+-    { CJK_SYMBOLS,              L"Noto Sans CJK JP" },
++    { CJK_SYMBOLS,              CJK_ZH_HANS, L"zh-Hans" },
++    { CJK_SYMBOLS,              CJK_ZH_HANT, L"zh-Hant" },
++    { CJK_SYMBOLS,              CJK_KO, L"ko" },
++    { CJK_SYMBOLS,              CJK_JA },
+ #undef CJK_SYMBOLS
+ 
+     /* CJK Unified Ext A - 3400-4DBF
+        CJK Unified       - 4E00-9FFF */
+ 
+-    { "3400-4DBF, 4E00-9FFF",   L"Noto Sans CJK SC", L"zh-Hans" },
+-    { "3400-4DBF, 4E00-9FFF",   L"Noto Sans CJK TC", L"zh-Hant" },
+-    { "3400-4DBF, 4E00-9FFF",   L"Noto Sans CJK KR", L"ko" },
+-    { "3400-4DBF, 4E00-9FFF",   L"Noto Sans CJK JP" },
++    { "3400-4DBF, 4E00-9FFF",   CJK_ZH_HANS, L"zh-Hans" },
++    { "3400-4DBF, 4E00-9FFF",   CJK_ZH_HANT, L"zh-Hant" },
++    { "3400-4DBF, 4E00-9FFF",   CJK_KO, L"ko" },
++    { "3400-4DBF, 4E00-9FFF",   CJK_JA },
+ 
+     { "A000-A4CF",              L"Noto Sans Yi" },
+     { "A4D0-A4FF",              L"Noto Sans Lisu, DejaVu Sans" },
+@@ -454,30 +466,30 @@
+ 
+     /* CJK Compatibility Ideographs - F900-FAFF */
+ 
+-    { "F900-FAFF",              L"Noto Sans CJK SC", L"zh-Hans" },
+-    { "F900-FAFF",              L"Noto Sans CJK TC", L"zh-Hant" },
+-    { "F900-FAFF",              L"Noto Sans CJK KR", L"ko" },
+-    { "F900-FAFF",              L"Noto Sans CJK JP" },
++    { "F900-FAFF",              CJK_ZH_HANS, L"zh-Hans" },
++    { "F900-FAFF",              CJK_ZH_HANT, L"zh-Hant" },
++    { "F900-FAFF",              CJK_KO, L"ko" },
++    { "F900-FAFF",              CJK_JA },
+ 
+     /* Vertical Forms - FE10-FE1F */
+ 
+-    { "FE10-FE1F",              L"Noto Sans CJK SC", L"zh-Hans" },
+-    { "FE10-FE1F",              L"Noto Sans CJK KR", L"ko" },
+-    { "FE10-FE1F",              L"Noto Sans CJK TC" },
++    { "FE10-FE1F",              CJK_ZH_HANS, L"zh-Hans" },
++    { "FE10-FE1F",              CJK_KO, L"ko" },
++    { "FE10-FE1F",              CJK_ZH_HANT },
+ 
+     /* CJK Compatibility Forms - FE30-FE4F
+        Small Form Variants     - FE50-FE6F */
+ 
+-    { "FE30-FE6F",              L"Noto Sans CJK SC", L"zh-Hans" },
+-    { "FE30-FE6F",              L"Noto Sans CJK KR", L"ko" },
+-    { "FE30-FE6F",              L"Noto Sans CJK JP", L"ja" },
+-    { "FE30-FE6F",              L"Noto Sans CJK TC" },
++    { "FE30-FE6F",              CJK_ZH_HANS, L"zh-Hans" },
++    { "FE30-FE6F",              CJK_KO, L"ko" },
++    { "FE30-FE6F",              CJK_JA, L"ja" },
++    { "FE30-FE6F",              CJK_ZH_HANT },
+ 
+     /* Halfwidth and Fullwidth Forms */
+-    { "FF00-FFEF",              L"Noto Sans CJK SC", L"zh-Hans" },
+-    { "FF00-FFEF",              L"Noto Sans CJK TC", L"zh-Hant" },
+-    { "FF00-FFEF",              L"Noto Sans CJK KR", L"ko" },
+-    { "FF00-FFEF",              L"Noto Sans CJK JP" },
++    { "FF00-FFEF",              CJK_ZH_HANS, L"zh-Hans" },
++    { "FF00-FFEF",              CJK_ZH_HANT, L"zh-Hant" },
++    { "FF00-FFEF",              CJK_KO, L"ko" },
++    { "FF00-FFEF",              CJK_JA },
+ 
+     /* Mahjong Tiles, Domino Tiles, Playing Cards - 1F000-1F0FF
+        Geometric Shapes Extended                  - 1F780-1F7FF */
+@@ -647,19 +659,40 @@
+     return S_OK;
+ }
+ 
+-/* TODO: potentially needs improvement to consider partially matching locale names. */
++/* With use_neutral the parents of the locale will do as well ("zh-CN" is "zh-Hans"), in the end the neutral one. */
+ static struct fallback_locale * font_fallback_get_locale(const struct list *locales,
+         const WCHAR *locale_name, bool use_neutral)
+ {
+-    struct fallback_locale *locale, *neutral = NULL;
++    struct fallback_locale *locale;
++    WCHAR name[LOCALE_NAME_MAX_LENGTH], parent[LOCALE_NAME_MAX_LENGTH];
+ 
+-    LIST_FOR_EACH_ENTRY(locale, locales, struct fallback_locale, entry)
++    lstrcpynW(name, locale_name, ARRAY_SIZE(name));
++    for (;;)
+     {
+-        if (!wcsicmp(locale->name, locale_name)) return locale;
+-        if (use_neutral && !*locale->name) neutral = locale;
++        LIST_FOR_EACH_ENTRY(locale, locales, struct fallback_locale, entry)
++            if (!wcsicmp(locale->name, name)) return locale;
++
++        if (!use_neutral || !*name) return NULL;
++
++        /* Chinese without a script or a country is written with simplified characters */
++        if (!wcsicmp(name, L"zh")) wcscpy(parent, L"zh-Hans");
++        else if (!GetLocaleInfoEx(name, LOCALE_SPARENT, parent, ARRAY_SIZE(parent)) || !wcsicmp(parent, name)
++                || !wcsicmp(name, L"zh-Hans"))
++            parent[0] = 0;
++        wcscpy(name, parent);
+     }
++}
++
++/* The characters of Chinese, Japanese and Korean share their codes, but each language writes them a bit differently.
++   If the text doesn't tell which one it is, the language of the user decides. */
++static struct fallback_locale * font_fallback_get_text_locale(const struct list *locales, const WCHAR *locale_name)
++{
++    struct fallback_locale *locale = font_fallback_get_locale(locales, locale_name, true);
++    WCHAR user[LOCALE_NAME_MAX_LENGTH];
+ 
+-    return neutral;
++    if (locale && !*locale->name && wcsnicmp(locale_name, L"ja", 2) && GetUserDefaultLocaleName(user, ARRAY_SIZE(user)))
++        locale = font_fallback_get_locale(locales, user, true);
++    return locale;
+ }
+ 
+ struct fallback_data
+@@ -2616,6 +2649,27 @@
+     return mapped;
+ }
+ 
++/* The first family of a mapping that has some of the text, and how much of it. */
++static UINT32 fallback_mapping_get_font(const struct dwrite_fontfallback *fallback, const struct fallback_mapping *mapping,
++        IDWriteTextAnalysisSource *source, UINT32 position, UINT32 length, DWRITE_FONT_WEIGHT weight,
++        DWRITE_FONT_STYLE style, DWRITE_FONT_STRETCH stretch, IDWriteFont3 **font)
++{
++    UINT32 i, supported;
++
++    for (i = 0; i < mapping->families_count; ++i)
++    {
++        if (FAILED(create_matching_font(mapping->collection ? mapping->collection : fallback->systemcollection,
++                mapping->families[i], weight, style, stretch, &IID_IDWriteFont3, (void **)font)))
++            continue;
++        if ((supported = fallback_font_get_supported_length(*font, source, position, length)))
++            return supported;
++        IDWriteFont3_Release(*font);
++    }
++
++    *font = NULL;
++    return 0;
++}
++
+ static HRESULT fallback_map_characters(const struct dwrite_fontfallback *fallback, IDWriteTextAnalysisSource *source,
+         UINT32 position, UINT32 text_length, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style,
+         DWRITE_FONT_STRETCH stretch, IDWriteFont **ret_font, UINT32 *ret_length, float *scale)
+@@ -2625,7 +2679,7 @@
+     const struct fallback_data *data;
+     const WCHAR *locale_name = NULL;
+     struct fallback_locale *locale;
+-    UINT32 i, length = 0, mapped;
++    UINT32 length = 0, mapped;
+     IDWriteFont3 *font;
+     HRESULT hr;
+ 
+@@ -2641,7 +2695,10 @@
+     if (!locale_name) locale_name = L"";
+ 
+     /* Lookup locale entry once, if specific locale is missing neutral one will be returned. */
+-    locale = font_fallback_get_locale(&data->locales, locale_name, true);
++    if (data == &system_fallback)
++        locale = font_fallback_get_text_locale(&data->locales, locale_name);
++    else
++        locale = font_fallback_get_locale(&data->locales, locale_name, true);
+ 
+     if (FAILED(hr = text_source_context_init(&context, source, position, length))) return hr;
+ 
+@@ -2664,28 +2721,37 @@
+     }
+ 
+     /* Go through families in the mapping, use first family that supports some of the input. */
+-    for (i = 0; i < mapping->families_count; ++i)
++    if ((*ret_length = fallback_mapping_get_font(fallback, mapping, source, position, mapped, weight, style, stretch, &font)))
+     {
+-        if (SUCCEEDED(create_matching_font(mapping->collection ? mapping->collection : fallback->systemcollection,
+-                mapping->families[i], weight, style, stretch, &IID_IDWriteFont3, (void **)&font)))
++        *ret_font = (IDWriteFont *)font;
++        *scale = mapping->scale;
++
++        return S_OK;
++    }
++
++    /* Mapping was found, but either font couldn't be created or there's no font that supports given input.
++       Only leave out the characters that are missing everywhere, there may be fonts for the rest. */
++    *ret_font = NULL;
++    *ret_length = mapped;
++
++    if (SUCCEEDED(text_source_context_init(&context, source, position, mapped)))
++    {
++        UINT32 skip = 0, char_length;
++
++        while (!text_source_get_next_u32_char(&context))
+         {
+-            if (!(*ret_length = fallback_font_get_supported_length(font, source, position, mapped)))
++            char_length = text_source_get_char_length(&context);
++            if (skip && fallback_mapping_get_font(fallback, mapping, source, position + skip, char_length,
++                    weight, style, stretch, &font))
+             {
+                 IDWriteFont3_Release(font);
+-                continue;
++                *ret_length = skip;
++                break;
+             }
+-
+-            *ret_font = (IDWriteFont *)font;
+-            *scale = mapping->scale;
+-
+-            return S_OK;
++            skip += char_length;
+         }
+     }
+ 
+-    /* Mapping was found, but either font couldn't be created or there's no font that supports given input. */
+-    *ret_font = NULL;
+-    *ret_length = length;
+-
+     return S_OK;
+ }
+ 
+--- a/dlls/dwrite/font.c
++++ b/dlls/dwrite/font.c
+@@ -4621,15 +4621,16 @@
+ }
+ 
+ /* Add family mappings from HKCU\Software\Wine\Fonts\Replacements. This only affects
+-   system font collections. */
+-static void fontcollection_add_replacements(struct dwrite_fontcollection *collection)
++   system font collections. LanguageFonts next to it has what win32u found for the fonts of Windows
++   for Japanese, Chinese and Korean, when they are missing. */
++static void fontcollection_add_replacements(struct dwrite_fontcollection *collection, const char *key)
+ {
+     DWORD max_namelen, max_datalen, i = 0, type, datalen, namelen;
+     WCHAR *name;
+     void *data;
+     HKEY hkey;
+ 
+-    if (RegOpenKeyA(HKEY_CURRENT_USER, "Software\\Wine\\Fonts\\Replacements", &hkey))
++    if (RegOpenKeyA(HKEY_CURRENT_USER, key, &hkey))
+         return;
+ 
+     if (RegQueryInfoKeyW(hkey, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &max_namelen, &max_datalen, NULL, NULL)) {
+@@ -4849,7 +4850,10 @@
+     }
+ 
+     if (set->is_system)
+-        fontcollection_add_replacements(collection);
++    {
++        fontcollection_add_replacements(collection, "Software\\Wine\\Fonts\\Replacements");
++        fontcollection_add_replacements(collection, "Software\\Wine\\Fonts\\LanguageFonts");
++    }
+ 
+     hr = IDWriteFontCollection3_QueryInterface(&collection->IDWriteFontCollection3_iface, riid, ret);
+     IDWriteFontCollection3_Release(&collection->IDWriteFontCollection3_iface);
+--- a/dlls/dwrite/layout.c
++++ b/dlls/dwrite/layout.c
+@@ -827,8 +827,41 @@
+     return hr;
+ }
+ 
++static HRESULT layout_run_get_last_resort_font(const struct dwrite_textlayout *layout, const struct layout_range *range,
++        IDWriteFontFace **fontface, float *size)
++{
++    IDWriteFont *font;
++    HRESULT hr;
++
++    /* A range without a collection uses the system collection, as in layout_resolve_fonts(). */
++    if (FAILED(create_matching_font(range->collection ? range->collection : layout->system_collection,
++            range->fontfamily, range->weight, range->style, range->stretch, &IID_IDWriteFont3, (void **)&font)))
++    {
++        if (FAILED(hr = create_matching_font(layout->system_collection, L"Tahoma", range->weight, range->style,
++                range->stretch, &IID_IDWriteFont3, (void **)&font)))
++        {
++            WARN("Failed to create last resort font, hr %#lx.\n", hr);
++            return hr;
++        }
++    }
++
++    hr = IDWriteFont_CreateFontFace(font, fontface);
++    IDWriteFont_Release(font);
++    if (FAILED(hr))
++    {
++        WARN("Failed to create last resort font face, hr %#lx.\n", hr);
++        return hr;
++    }
++
++    *size = range->fontsize;
++
++    return hr;
++}
++
++/* When the fallback has no font for the start of the text, all of the rest is left to the caller, or with last_resort
++   only the characters that it can't map, the ones after them get their fonts. */
+ static HRESULT layout_map_run_characters(struct dwrite_textlayout *layout, struct layout_run *r,
+-        IDWriteFontFallback *fallback, struct layout_run **remaining)
++        IDWriteFontFallback *fallback, BOOL last_resort, struct layout_run **remaining)
+ {
+     struct regular_layout_run *run = &r->u.regular;
+     IDWriteFontCollection *collection;
+@@ -862,21 +895,28 @@
+             return hr;
+         }
+ 
+-        if (!font)
++        if (font)
+         {
+-            *remaining = r;
+-            return S_OK;
+-        }
++            hr = IDWriteFont_CreateFontFace(font, &run->run.fontFace);
++            IDWriteFont_Release(font);
++            if (FAILED(hr))
++            {
++                WARN("Failed to create a font face, hr %#lx.\n", hr);
++                return hr;
++            }
+ 
+-        hr = IDWriteFont_CreateFontFace(font, &run->run.fontFace);
+-        IDWriteFont_Release(font);
+-        if (FAILED(hr))
++            run->run.fontEmSize = range->fontsize * scale;
++        }
++        else if (last_resort && mapped_length && mapped_length < length)
+         {
+-            WARN("Failed to create a font face, hr %#lx.\n", hr);
+-            return hr;
++            if (FAILED(hr = layout_run_get_last_resort_font(layout, range, &run->run.fontFace, &run->run.fontEmSize)))
++                return hr;
++        }
++        else
++        {
++            *remaining = r;
++            return S_OK;
+         }
+-
+-        run->run.fontEmSize = range->fontsize * scale;
+ 
+         if (mapped_length < length)
+         {
+@@ -905,37 +945,6 @@
+     return hr;
+ }
+ 
+-static HRESULT layout_run_get_last_resort_font(const struct dwrite_textlayout *layout, const struct layout_range *range,
+-        IDWriteFontFace **fontface, float *size)
+-{
+-    IDWriteFont *font;
+-    HRESULT hr;
+-
+-    /* A range without a collection uses the system collection, as in layout_resolve_fonts(). */
+-    if (FAILED(create_matching_font(range->collection ? range->collection : layout->system_collection,
+-            range->fontfamily, range->weight, range->style, range->stretch, &IID_IDWriteFont3, (void **)&font)))
+-    {
+-        if (FAILED(hr = create_matching_font(layout->system_collection, L"Tahoma", range->weight, range->style,
+-                range->stretch, &IID_IDWriteFont3, (void **)&font)))
+-        {
+-            WARN("Failed to create last resort font, hr %#lx.\n", hr);
+-            return hr;
+-        }
+-    }
+-
+-    hr = IDWriteFont_CreateFontFace(font, fontface);
+-    IDWriteFont_Release(font);
+-    if (FAILED(hr))
+-    {
+-        WARN("Failed to create last resort font face, hr %#lx.\n", hr);
+-        return hr;
+-    }
+-
+-    *size = range->fontsize;
+-
+-    return hr;
+-}
+-
+ static HRESULT layout_resolve_fonts(struct dwrite_textlayout *layout)
+ {
+     IDWriteFontFallback *system_fallback;
+@@ -955,13 +964,17 @@
+         if (r->kind == LAYOUT_RUN_INLINE)
+             continue;
+ 
++        /* This one was split off from the run before it, with its font. */
++        if (run->run.fontFace)
++            continue;
++
+         /* For textual runs use both custom and system fallback. For non-visual ones only use the system fallback,
+            and no hard-coded names in assumption that support for missing control characters could be easily
+            added to bundled fonts. */
+ 
+         if (run->sa.shapes == DWRITE_SCRIPT_SHAPES_NO_VISUAL)
+         {
+-            if (FAILED(hr = layout_map_run_characters(layout, r, system_fallback, &remaining)))
++            if (FAILED(hr = layout_map_run_characters(layout, r, system_fallback, TRUE, &remaining)))
+             {
+                 WARN("Failed to map fonts for non-visual run, hr %#lx.\n", hr);
+                 break;
+@@ -970,12 +983,12 @@
+         else
+         {
+             if (layout->format.fallback)
+-                hr = layout_map_run_characters(layout, r, layout->format.fallback, &remaining);
++                hr = layout_map_run_characters(layout, r, layout->format.fallback, FALSE, &remaining);
+             else
+                 remaining = r;
+ 
+             if (remaining)
+-                hr = layout_map_run_characters(layout, remaining, system_fallback, &remaining);
++                hr = layout_map_run_characters(layout, remaining, system_fallback, TRUE, &remaining);
+         }
+ 
+         if (remaining)

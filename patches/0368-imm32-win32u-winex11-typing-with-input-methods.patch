@@ -1,0 +1,868 @@
+imm32, win32u, winex11: The input method's window and the text being composed appear where the text is.
+
+With Fcitx 5 or IBus the window with the suggestions sat in a corner of the app or at the place of an earlier text, because each
+program states the place of its text in its own way and Wine passed only one of them on:
+
+- Photoshop and Illustrator state it when the candidate window opens (IMN_OPENCANDIDATE), and only while something is being
+  composed. A short, empty composition asks them before the first key arrives.
+- Photoshop's document window gives screen coordinates there. They are taken as such for its class only.
+- Edit fields answer IMR_QUERYCHARPOSITION; programs with a system caret need nothing else.
+- Acrobat's page states nothing and has no caret. The text belongs where the user clicked last (get_last_click_pos).
+- The caret's place is told only when it changes. Each repaint hides and shows the caret, and that overwrote the program's place.
+- Edit fields that lost the focus no longer overwrite the place of the next window.
+
+Wine's own window for the composition, used when a program draws none, takes the font size and colours of the field, starts at the
+text, moves along in fields with a single line, and tells the input method its last line, so the suggestions don't cover it.
+
+Test: tests/misc/imewin.c with an input method. Wine's imm32, user32:edit, input, msg and comctl32:edit: the same results.
+
+--- a/dlls/imm32/ime.c
++++ b/dlls/imm32/ime.c
+@@ -55,6 +55,15 @@
+ struct ime_private
+ {
+     BOOL in_composition;
++    BOOL text_moved;   /* 0368: the place of the text has to be found again */
++    BOOL probe;        /* 0368: the host's input method took a key and the program doesn't say where its text is */
++    BOOL probing;
++    HWND no_probe;     /* 0368: this window leaves compositions to us */
++    HWND comp_form_hwnd; /* 0368: the windows that had the focus when the forms were made */
++    HWND cand_form_hwnd;
++    HWND typed_hwnd;   /* 0368: a text went to this window after the click there */
++    DWORD typed_pos;
++    DWORD last_key;
+     HFONT hfont;
+ };
+ 
+@@ -77,6 +86,7 @@
+     case IMN_SETSTATUSWINDOWPOS: return "IMN_SETSTATUSWINDOWPOS";
+     case IMN_WINE_SET_OPEN_STATUS: return "IMN_WINE_SET_OPEN_STATUS";
+     case IMN_WINE_SET_COMP_STRING: return "IMN_WINE_SET_COMP_STRING";
++    case IMN_WINE_UPDATE_TEXT_POS: return "IMN_WINE_UPDATE_TEXT_POS";
+     default: return wine_dbg_sprintf( "%#Ix", wparam );
+     }
+ }
+@@ -181,6 +191,22 @@
+     return font;
+ }
+ 
++/* 0368: The program chose no font: as high as the system's text cursor, or a bit larger than the font of messages. The
++ * default font of a device context is hard to read with Japanese, Chinese and Korean letters. */
++static HFONT create_default_ui_font(void)
++{
++    NONCLIENTMETRICSW metrics = {.cbSize = sizeof(metrics)};
++    GUITHREADINFO info = {.cbSize = sizeof(info)};
++    int height = 0;
++
++    if (!SystemParametersInfoW( SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0 )) return NULL;
++    if (GetGUIThreadInfo( GetCurrentThreadId(), &info ) && info.hwndCaret) height = info.rcCaret.bottom - info.rcCaret.top;
++    if (height >= 12) metrics.lfMessageFont.lfHeight = min( height, 100 );
++    else metrics.lfMessageFont.lfHeight = MulDiv( metrics.lfMessageFont.lfHeight, 4, 3 );
++    metrics.lfMessageFont.lfUnderline = TRUE;
++    return CreateFontIndirectW( &metrics.lfMessageFont );
++}
++
+ static void ime_send_message( HIMC himc, UINT message, WPARAM wparam, LPARAM lparam )
+ {
+     INPUTCONTEXT *ctx;
+@@ -222,6 +248,95 @@
+     return msg;
+ }
+ 
++/* 0368: Was a form made for the window that has the focus now, or for another one? hwnd had the focus then. */
++static BOOL ime_is_own_form( INPUTCONTEXT *ctx, HWND hwnd )
++{
++    return hwnd && hwnd == ctx->hWnd;
++}
++
++static BOOL ime_has_comp_form( INPUTCONTEXT *ctx )
++{
++    struct ime_private *priv;
++    BOOL ret = FALSE;
++
++    if (ctx->cfCompForm.dwStyle == CFS_DEFAULT) return FALSE;
++    if ((priv = ImmLockIMCC( ctx->hPrivate )))
++    {
++        ret = !priv->comp_form_hwnd || ime_is_own_form( ctx, priv->comp_form_hwnd );
++        ImmUnlockIMCC( ctx->hPrivate );
++    }
++    return ret;
++}
++
++/* 0368: Has the program told where the candidates belong? */
++static BOOL ime_has_cand_form( INPUTCONTEXT *ctx )
++{
++    struct ime_private *priv;
++    BOOL ret = FALSE;
++
++    if ((priv = ImmLockIMCC( ctx->hPrivate )))
++    {
++        ret = ime_is_own_form( ctx, priv->cand_form_hwnd );
++        ImmUnlockIMCC( ctx->hPrivate );
++    }
++    return ret;
++}
++
++/* 0368: the system's text cursor, if it belongs to the window with the focus, in screen coordinates */
++static BOOL ime_get_caret_rect( INPUTCONTEXT *ctx, RECT *rect )
++{
++    GUITHREADINFO info = {.cbSize = sizeof(info)};
++
++    if (!GetGUIThreadInfo( GetCurrentThreadId(), &info ) || !info.hwndCaret) return FALSE;
++    if (info.hwndCaret != ctx->hWnd && !IsChild( ctx->hWnd, info.hwndCaret ) && !IsChild( info.hwndCaret, ctx->hWnd )) return FALSE;
++    *rect = info.rcCaret;
++    MapWindowPoints( info.hwndCaret, 0, (POINT *)rect, 2 );
++    return TRUE;
++}
++
++/* 0368: The place of the text in a window that knows nothing about input methods: at the system's text cursor, or else
++ * where the window was clicked last. Acrobat's page is such a window. Returns a rectangle in screen coordinates. */
++static BOOL ime_guess_text_pos( INPUTCONTEXT *ctx, int height, RECT *rect )
++{
++    struct ime_private *priv;
++    DWORD pos;
++
++    if (ime_get_caret_rect( ctx, rect )) return TRUE;
++
++    if ((pos = NtUserGetLastClickPos( ctx->hWnd )) == ~0u) return FALSE;
++    SetRect( rect, (short)LOWORD(pos), (short)HIWORD(pos) - height / 2,
++             (short)LOWORD(pos) + 1, (short)HIWORD(pos) + (height + 1) / 2 );
++    if ((priv = ImmLockIMCC( ctx->hPrivate )))
++    {
++        /* don't cover it */
++        if (priv->typed_hwnd == ctx->hWnd && priv->typed_pos == pos) OffsetRect( rect, 0, height );
++        ImmUnlockIMCC( ctx->hPrivate );
++    }
++    MapWindowPoints( ctx->hWnd, 0, (POINT *)rect, 2 );
++    return TRUE;
++}
++
++/* 0368: tells the host's input method where the text is */
++static void ime_set_text_rect( INPUTCONTEXT *ctx, RECT *rect )
++{
++    MapWindowPoints( 0, ctx->hWnd, (POINT *)rect, 2 );
++    NtUserCallTwoParam( (ULONG_PTR)ctx->hWnd, (ULONG_PTR)rect, NtUserCallTwoParam_SetIMECompositionRect );
++}
++
++/* 0368: the composition has the colors of the field that it belongs to */
++static HBRUSH ime_ui_set_colors( HWND target, HDC hdc )
++{
++    HBRUSH brush = 0;
++    WCHAR name[16];
++
++    SetTextColor( hdc, GetSysColor( COLOR_WINDOWTEXT ) );
++    if (GetClassNameW( target, name, ARRAY_SIZE(name) ) && !wcsicmp( name, L"Edit" ))
++        brush = (HBRUSH)SendMessageW( GetParent( target ), WM_CTLCOLOREDIT, (WPARAM)hdc, (LPARAM)target );
++    SetBkMode( hdc, TRANSPARENT );
++    if (!brush || brush == GetStockObject( NULL_BRUSH )) brush = (HBRUSH)(COLOR_WINDOW + 1);
++    return brush;
++}
++
+ static void ime_ui_paint( HIMC himc, HWND hwnd )
+ {
+     PAINTSTRUCT ps;
+@@ -243,15 +358,19 @@
+     hdc = BeginPaint( hwnd, &ps );
+ 
+     GetClientRect( hwnd, &rect );
+-    FillRect( hdc, &rect, (HBRUSH)(COLOR_WINDOW + 1) );
++    FillRect( hdc, &rect, ime_ui_set_colors( ctx->hWnd, hdc ) );
+     new_rect = rect;
+ 
+     if ((str = input_context_get_comp_str( ctx, FALSE, &len )))
+     {
+-        HFONT font = input_context_select_ui_font( ctx, hdc );
++        HFONT font = input_context_select_ui_font( ctx, hdc ), default_font = NULL;
++        BOOL has_form = ime_has_comp_form( ctx );
++        RECT guess;
+         SIZE size;
+         POINT pt;
+ 
++        if (!font && (default_font = create_default_ui_font())) font = SelectObject( hdc, default_font );
++
+         GetTextExtentPoint32W( hdc, str, len, &size );
+         pt.x = size.cx;
+         pt.y = size.cy;
+@@ -269,7 +388,7 @@
+          * CFS_FORCE_POSITION: appears to behave just like CFS_POINT
+          *    maybe because the default MSIME does not do any IME adjusting.
+          */
+-        if (ctx->cfCompForm.dwStyle != CFS_DEFAULT)
++        if (has_form)
+         {
+             POINT cpt = ctx->cfCompForm.ptCurrentPos;
+             ClientToScreen( ctx->hWnd, &cpt );
+@@ -280,6 +399,15 @@
+             offset.x = offset.y = 0;
+             monitor = MonitorFromPoint( cpt, MONITOR_DEFAULTTOPRIMARY );
+         }
++        else if (ime_guess_text_pos( ctx, pt.y, &guess ))
++        {
++            rect.left = guess.left;
++            rect.top = guess.top;
++            rect.right = rect.left + pt.x;
++            rect.bottom = rect.top + pt.y;
++            offset.x = offset.y = 0;
++            monitor = MonitorFromRect( &guess, MONITOR_DEFAULTTOPRIMARY );
++        }
+         else /* CFS_DEFAULT */
+         {
+             /* Windows places the default IME window in the bottom left */
+@@ -294,15 +422,18 @@
+             monitor = MonitorFromWindow( target, MONITOR_DEFAULTTOPRIMARY );
+         }
+ 
+-        if (ctx->cfCompForm.dwStyle == CFS_RECT)
++        if (has_form && ctx->cfCompForm.dwStyle == CFS_RECT)
+         {
+             RECT client = ctx->cfCompForm.rcArea;
+             MapWindowPoints( ctx->hWnd, 0, (POINT *)&client, 2 );
++            /* 0368: in a field with a single line the composition goes to the left when it reaches the end */
++            if (rect.right > client.right && client.bottom - client.top < 2 * pt.y)
++                OffsetRect( &rect, max( client.right - rect.right, client.left - rect.left ), 0 );
+             IntersectRect( &rect, &rect, &client );
+             DrawTextW( hdc, str, len, &rect, DT_WORDBREAK | DT_CALCRECT );
+         }
+ 
+-        if (ctx->cfCompForm.dwStyle == CFS_DEFAULT)
++        if (!has_form)
+         {
+             /* make sure we are on the desktop */
+             mon_info.cbSize = sizeof(mon_info);
+@@ -328,10 +459,17 @@
+         }
+ 
+         new_rect = rect;
++        TRACE( "%s at %s, own form %d\n", debugstr_wn( str, len ), wine_dbgstr_rect( &rect ), has_form );
++        if (has_form && !ime_has_cand_form( ctx ))
++        {
++            RECT text_rect = rect;
++            ime_set_text_rect( ctx, &text_rect ); /* 0368: the candidates belong below the last line */
++        }
+         OffsetRect( &rect, offset.x - rect.left, offset.y - rect.top );
+         DrawTextW( hdc, str, len, &rect, DT_WORDBREAK );
+ 
+         if (font) SelectObject( hdc, font );
++        if (default_font) DeleteObject( default_font );
+         free( str );
+     }
+ 
+@@ -369,8 +507,14 @@
+ 
+ static void ime_ui_start_composition( HIMC himc, HWND hwnd )
+ {
++    struct ime_private *priv;
+     INPUTCONTEXT *ctx;
+     if (!(ctx = ImmLockIMC( himc ))) return;
++    if ((priv = ImmLockIMCC( ctx->hPrivate )))
++    {
++        if (priv->probing) priv->no_probe = ctx->hWnd;
++        ImmUnlockIMCC( ctx->hPrivate );
++    }
+     ime_ui_update_window( ctx, hwnd );
+     ImmUnlockIMC( himc );
+ }
+@@ -417,8 +561,147 @@
+     return count;
+ }
+ 
++/* 0368: Windows' input methods ask the program where its text is, and many programs that draw their text cursor on their
++ * own tell it in no other way. The host's input method shows its windows there. Returns FALSE if the program may still
++ * tell the place when it gets a composition. */
++static BOOL ime_query_text_pos( INPUTCONTEXT *ctx, struct ime_private *priv, HWND ui_hwnd )
++{
++    IMECHARPOSITION pos = {.dwSize = sizeof(pos)};
++    COMPOSITIONSTRING *string;
++    RECT rect;
++    UINT i;
++
++    /* the clause that is being converted, or else the start of the composition */
++    if ((string = ImmLockIMCC( ctx->hCompStr )))
++    {
++        const BYTE *attr = (BYTE *)string + string->dwCompAttrOffset;
++        for (i = 0; i < string->dwCompAttrLen && attr[i] != ATTR_TARGET_CONVERTED; i++) /* nothing */;
++        if (i < string->dwCompAttrLen) pos.dwCharPos = i;
++        ImmUnlockIMCC( ctx->hCompStr );
++    }
++
++    if (SendMessageW( ctx->hWnd, WM_IME_REQUEST, IMR_QUERYCHARPOSITION, (LPARAM)&pos ))
++    {
++        TRACE( "hwnd %p, character %lu at %s, line height %u\n", ctx->hWnd, pos.dwCharPos,
++               wine_dbgstr_point( &pos.pt ), pos.cLineHeight );
++        SetRect( &rect, pos.pt.x, pos.pt.y, pos.pt.x + 1, pos.pt.y + pos.cLineHeight );
++        ime_set_text_rect( ctx, &rect );
++        return TRUE;
++    }
++
++    /* others call ImmSetCandidateWindow when the candidates appear, without a composition often with an old place */
++    if (priv->in_composition)
++    {
++        SendMessageW( ctx->hWnd, WM_IME_NOTIFY, IMN_OPENCANDIDATE, 1 );
++        SendMessageW( ctx->hWnd, WM_IME_NOTIFY, IMN_CLOSECANDIDATE, 1 );
++        if (ime_is_own_form( ctx, priv->cand_form_hwnd )) return TRUE;
++    }
++
++    /* the position of the composition window, or of the system's text cursor */
++    if (ime_has_comp_form( ctx ))
++    {
++        if (!IsWindowVisible( ui_hwnd )) input_context_send_comp_form( ctx ); /* otherwise ime_ui_paint knows better */
++        return TRUE;
++    }
++    if (ime_get_caret_rect( ctx, &rect ))
++    {
++        ime_set_text_rect( ctx, &rect );
++        return TRUE;
++    }
++
++    if (!priv->in_composition && priv->no_probe != ctx->hWnd) return FALSE;
++    if (ime_guess_text_pos( ctx, 16, &rect )) ime_set_text_rect( ctx, &rect );
++    return TRUE;
++}
++
++static void ime_update_text_pos( HIMC himc, HWND hwnd, BOOL typing )
++{
++    struct ime_private *priv;
++    INPUTCONTEXT *ctx;
++
++    if (!(ctx = ImmLockIMC( himc ))) return;
++    if ((priv = ImmLockIMCC( ctx->hPrivate )))
++    {
++        DWORD now = GetTickCount();
++
++        if (!ime_query_text_pos( ctx, priv, hwnd ) && typing && (priv->text_moved || now - priv->last_key > 1000))
++        {
++            /* a key that the input method doesn't want comes back soon */
++            priv->probe = TRUE;
++            SetTimer( hwnd, 1, 50, NULL );
++        }
++        priv->last_key = now;
++        ImmUnlockIMCC( ctx->hPrivate );
++    }
++    ImmUnlockIMC( himc );
++}
++
++/* 0368: Adobe's programs look where their text is only while it holds a composition. When the host's input method shows
++ * the composition itself they never get one, so give them a short one: a space that goes away at once. */
++static void ime_probe_text_pos( HIMC himc, HWND hwnd )
++{
++    struct ime_private *priv;
++    INPUTCONTEXT *ctx;
++
++    KillTimer( hwnd, 1 );
++    if (!(ctx = ImmLockIMC( himc ))) return;
++    if ((priv = ImmLockIMCC( ctx->hPrivate )))
++    {
++        BOOL probe = priv->probe && !priv->in_composition;
++        priv->probe = priv->text_moved = FALSE;
++        if (probe)
++        {
++            TRACE( "himc %p\n", himc );
++            priv->probing = priv->in_composition = TRUE;
++            ime_send_message( himc, WM_IME_STARTCOMPOSITION, 0, 0 );
++            if (priv->no_probe == ctx->hWnd) ime_query_text_pos( ctx, priv, hwnd );
++            else
++            {
++                input_context_set_comp_str( ctx, L" ", 1 );
++                ime_send_message( himc, WM_IME_COMPOSITION, ' ', GCS_COMPSTR | GCS_COMPATTR | GCS_COMPCLAUSE | GCS_CURSORPOS );
++                ime_query_text_pos( ctx, priv, hwnd );
++                input_context_set_comp_str( ctx, NULL, 0 );
++                ime_send_message( himc, WM_IME_COMPOSITION, 0, GCS_COMPSTR | GCS_COMPATTR | GCS_COMPCLAUSE | GCS_CURSORPOS );
++            }
++            if (priv->in_composition) ime_send_message( himc, WM_IME_ENDCOMPOSITION, 0, 0 );
++            priv->probing = priv->in_composition = FALSE;
++        }
++        ImmUnlockIMCC( ctx->hPrivate );
++    }
++    ImmUnlockIMC( himc );
++}
++
++/* 0368: the window with the focus gets a text */
++static void ime_text_typed( INPUTCONTEXT *ctx )
++{
++    struct ime_private *priv;
++
++    if (!(priv = ImmLockIMCC( ctx->hPrivate ))) return;
++    priv->typed_hwnd = ctx->hWnd;
++    priv->typed_pos = NtUserGetLastClickPos( ctx->hWnd );
++    ImmUnlockIMCC( ctx->hPrivate );
++}
++
++/* 0368: the text may be at another place: the program got a key or a composition, or the focus */
++static void ime_text_moved( HIMC himc )
++{
++    struct ime_private *priv;
++    INPUTCONTEXT *ctx;
++
++    if (!(ctx = ImmLockIMC( himc ))) return;
++    if ((priv = ImmLockIMCC( ctx->hPrivate )))
++    {
++        priv->text_moved = !priv->probing;
++        priv->probe = FALSE;
++        ImmUnlockIMCC( ctx->hPrivate );
++    }
++    ImmUnlockIMC( himc );
++}
++
+ static LRESULT ime_ui_notify( HIMC himc, HWND hwnd, WPARAM wparam, LPARAM lparam )
+ {
++    LRESULT ret;
++
+     TRACE( "himc %p, hwnd %p, wparam %s, lparam %#Ix\n", himc, hwnd, debugstr_imn(wparam), lparam );
+ 
+     switch (wparam)
+@@ -426,7 +709,13 @@
+     case IMN_WINE_SET_OPEN_STATUS:
+         return ImmSetOpenStatus( himc, lparam );
+     case IMN_WINE_SET_COMP_STRING:
+-        return ime_set_comp_string( himc, lparam );
++        ret = ime_set_comp_string( himc, lparam );
++        ime_text_moved( himc );
++        ime_update_text_pos( himc, hwnd, FALSE );
++        return ret;
++    case IMN_WINE_UPDATE_TEXT_POS:
++        ime_update_text_pos( himc, hwnd, lparam );
++        return 0;
+     default:
+         return 0;
+     }
+@@ -461,6 +750,9 @@
+         break;
+     case WM_IME_NOTIFY:
+         return ime_ui_notify( himc, hwnd, wparam, lparam );
++    case WM_TIMER:
++        ime_probe_text_pos( himc, hwnd );
++        return 0;
+     case WM_IME_CONTROL:
+         FIXME( "hwnd %p, himc %p, msg %s, wparam %s, lparam %#Ix stub!\n", hwnd, himc,
+                debugstr_wm_ime(msg), debugstr_imc(wparam), lparam );
+@@ -538,6 +830,7 @@
+     UINT msg;
+ 
+     TRACE( "himc %p, flag %#x stub!\n", himc, flag );
++    if (flag) ime_text_moved( himc );
+     if (!flag && (msg = ime_set_composition_status( himc, FALSE )))
+     {
+         if ((ctx = ImmLockIMC( himc )))
+@@ -559,6 +852,15 @@
+     TRACE( "himc %p, vkey %#x, lparam %#Ix, state %p\n", himc, vkey, lparam, state );
+ 
+     if (!is_ime_hkl( GetKeyboardLayout( 0 ) )) return FALSE;
++    if (!(HIWORD(lparam) & KF_UP))
++    {
++        ime_text_moved( himc );
++        if (MapVirtualKeyW( LOWORD(vkey), MAPVK_VK_TO_CHAR ) && (ctx = ImmLockIMC( himc )))
++        {
++            ime_text_typed( ctx );
++            ImmUnlockIMC( himc );
++        }
++    }
+ 
+     /* 0282: On Wayland and X11 the host's input method sees every key before Wine does, and those that arrive are not
+      * for it. Claiming them here sent each one twice, first as VK_PROCESSKEY; Photoshop then ignored Ctrl+Enter. */
+@@ -633,6 +935,7 @@
+             TRANSMSG msg = {.message = WM_IME_COMPOSITION, .wParam = result[0], .lParam = GCS_RESULTSTR};
+             if (compstr->dwResultClauseLen) msg.lParam |= GCS_RESULTCLAUSE;
+             msgs->TransMsg[count++] = msg;
++            ime_text_typed( ctx );
+         }
+ 
+         if (compstr->dwCompStrOffset)
+@@ -731,8 +1034,25 @@
+         case IMC_SETCOMPOSITIONFONT:
+             if ((priv = ImmLockIMCC( ctx->hPrivate )))
+             {
++                LOGFONTW font = ctx->lfFont.W;
++
++                font.lfUnderline = TRUE; /* 0368: as on Windows, the text isn't finished */
+                 if (priv->hfont) DeleteObject( priv->hfont );
+-                priv->hfont = CreateFontIndirectW( &ctx->lfFont.W );
++                priv->hfont = CreateFontIndirectW( &font );
++                ImmUnlockIMCC( ctx->hPrivate );
++            }
++            break;
++        case IMC_SETCOMPOSITIONWINDOW:
++            if ((priv = ImmLockIMCC( ctx->hPrivate )))
++            {
++                priv->comp_form_hwnd = GetFocus();
++                ImmUnlockIMCC( ctx->hPrivate );
++            }
++            break;
++        case IMC_SETCANDIDATEPOS:
++            if ((priv = ImmLockIMCC( ctx->hPrivate )))
++            {
++                if (!is_unknown_candidate_pos( &ctx->cfCandForm[0] )) priv->cand_form_hwnd = GetFocus();
+                 ImmUnlockIMCC( ctx->hPrivate );
+             }
+             break;
+--- a/dlls/imm32/imm.c
++++ b/dlls/imm32/imm.c
+@@ -2419,12 +2419,22 @@
+     return res;
+ }
+ 
++/* 0368: Photoshop gives the position in its document window as one on the screen */
++static BOOL is_photoshop_document( HWND hwnd )
++{
++    WCHAR name[16];
++
++    return GetClassNameW( hwnd, name, ARRAY_SIZE(name) ) && !wcscmp( name, L"PSViewC" ) &&
++           GetClassNameW( GetAncestor( hwnd, GA_PARENT ), name, ARRAY_SIZE(name) ) && !wcscmp( name, L"OWL.Document" );
++}
++
+ /***********************************************************************
+  *		ImmSetCandidateWindow (IMM32.@)
+  */
+ BOOL WINAPI ImmSetCandidateWindow( HIMC himc, CANDIDATEFORM *candidate )
+ {
+     INPUTCONTEXT *ctx;
++    RECT rect;
+ 
+     TRACE( "hwnd %p, candidate %s\n", himc, debugstr_candidate( candidate ) );
+ 
+@@ -2439,6 +2449,18 @@
+     ImmNotifyIME( himc, NI_CONTEXTUPDATED, 0, IMC_SETCANDIDATEPOS );
+     SendMessageW( ctx->hWnd, WM_IME_NOTIFY, IMN_SETCANDIDATEPOS, 1 << candidate->dwIndex );
+ 
++    /* 0368: the candidates belong below or beside the text that must stay visible, or exactly at the position. Adobe's
++     * programs give an empty area, somewhere, as long as nothing is being converted. Animate uses CFS_FORCE_POSITION. */
++    if (!candidate->dwIndex && candidate->dwStyle != CFS_DEFAULT && !is_unknown_candidate_pos( candidate ))
++    {
++        rect = candidate->rcArea;
++        if (candidate->dwStyle == CFS_CANDIDATEPOS || IsRectEmpty( &rect ))
++            SetRect( &rect, candidate->ptCurrentPos.x, candidate->ptCurrentPos.y,
++                     candidate->ptCurrentPos.x + 1, candidate->ptCurrentPos.y );
++        if (is_photoshop_document( ctx->hWnd )) MapWindowPoints( 0, ctx->hWnd, (POINT *)&rect, 2 );
++        NtUserCallTwoParam( (ULONG_PTR)ctx->hWnd, (ULONG_PTR)&rect, NtUserCallTwoParam_SetIMECompositionRect );
++    }
++
+     ImmUnlockIMC( himc );
+ 
+     return TRUE;
+@@ -2640,13 +2662,42 @@
+     return rc;
+ }
+ 
++/* 0368: how high a line of the composition is */
++static int get_composition_line_height( const INPUTCONTEXT *ctx )
++{
++    GUITHREADINFO info = {.cbSize = sizeof(info)};
++    int height = 0;
++
++    if (ctx->fdwInit & INIT_LOGFONT) height = ctx->lfFont.W.lfHeight;
++    if (height < 0) height = MulDiv( -height, 4, 3 );
++    if (!height && GetGUIThreadInfo( GetCurrentThreadId(), &info ) && info.hwndCaret)
++        height = info.rcCaret.bottom - info.rcCaret.top;
++    return height > 0 ? height : 1;
++}
++
++/* 0368: The candidates belong below the line that the composition window begins in, not below the whole area that a long
++ * composition may fill. */
++void input_context_send_comp_form( INPUTCONTEXT *ctx )
++{
++    const COMPOSITIONFORM *form = &ctx->cfCompForm;
++    POINT pos = form->ptCurrentPos;
++    RECT rect;
++
++    if ((form->dwStyle & CFS_RECT) && !PtInRect( &form->rcArea, pos ))
++    {
++        pos.x = form->rcArea.left;
++        pos.y = form->rcArea.top;
++    }
++    SetRect( &rect, pos.x, pos.y, pos.x + 1, pos.y + get_composition_line_height( ctx ) );
++    NtUserCallTwoParam( (ULONG_PTR)ctx->hWnd, (ULONG_PTR)&rect, NtUserCallTwoParam_SetIMECompositionRect );
++}
++
+ /***********************************************************************
+  *		ImmSetCompositionWindow (IMM32.@)
+  */
+ BOOL WINAPI ImmSetCompositionWindow( HIMC himc, COMPOSITIONFORM *composition )
+ {
+     INPUTCONTEXT *ctx;
+-    RECT rect;
+ 
+     TRACE( "himc %p, composition %s\n", himc, debugstr_composition( composition ) );
+ 
+@@ -2659,13 +2710,7 @@
+     ImmNotifyIME( himc, NI_CONTEXTUPDATED, 0, IMC_SETCOMPOSITIONWINDOW );
+     SendMessageW( ctx->hWnd, WM_IME_NOTIFY, IMN_SETCOMPOSITIONWINDOW, 0 );
+ 
+-    if (composition->dwStyle & (CFS_RECT | CFS_POINT | CFS_FORCE_POSITION))
+-    {
+-        if (composition->dwStyle & CFS_RECT) rect = composition->rcArea;
+-        else SetRect( &rect, composition->ptCurrentPos.x, composition->ptCurrentPos.y,
+-                      composition->ptCurrentPos.x + 1, composition->ptCurrentPos.y + 1 );
+-        NtUserCallTwoParam( (ULONG_PTR)ctx->hWnd, (ULONG_PTR)&rect, NtUserCallTwoParam_SetIMECompositionRect );
+-    }
++    if (composition->dwStyle & (CFS_RECT | CFS_POINT | CFS_FORCE_POSITION)) input_context_send_comp_form( ctx );
+ 
+     ImmUnlockIMC( himc );
+ 
+--- a/dlls/imm32/imm_private.h
++++ b/dlls/imm32/imm_private.h
+@@ -73,3 +73,11 @@
+         return wine_dbg_sprintf( "%#x", msg );
+     }
+ }
++
++extern void input_context_send_comp_form( INPUTCONTEXT *ctx );
++
++/* 0368: Adobe's programs give this position while they don't know the place of their text */
++static inline BOOL is_unknown_candidate_pos( const CANDIDATEFORM *form )
++{
++    return form->dwStyle == CFS_EXCLUDE && !form->ptCurrentPos.x && !form->ptCurrentPos.y && IsRectEmpty( &form->rcArea );
++}
+--- a/dlls/win32u/input.c
++++ b/dlls/win32u/input.c
+@@ -2750,6 +2750,7 @@
+         if (old_state) display_caret( prev, &r );
+     }
+ 
++    get_user_thread_info()->ime_caret.hwnd = 0;
+     if (caret.bitmap) NtGdiDeleteObjectApp( caret.bitmap );
+     caret.bitmap = caret_bitmap;
+     caret.timeout = get_caret_registry_timeout();
+@@ -2788,6 +2789,7 @@
+         NtUserKillSystemTimer( prev, SYSTEM_TIMER_CARET );
+         if (old_state) display_caret( prev, &r );
+     }
++    get_user_thread_info()->ime_caret.hwnd = 0;
+     if (caret.bitmap) NtGdiDeleteObjectApp( caret.bitmap );
+     caret.bitmap = 0;
+     return ret;
+@@ -2846,6 +2848,18 @@
+     return user_driver->pSetIMECompositionRect( NtUserGetAncestor( hwnd, GA_ROOT ), rect );
+ }
+ 
++/* 0368: A window that paints hides the caret and shows it again. That is no news for the input method, and the program
++ * may have told a better place for the candidates since the caret moved. */
++static void set_ime_caret_rect( HWND hwnd, RECT rect )
++{
++    struct user_thread_info *info = get_user_thread_info();
++
++    if (info->ime_caret.hwnd == hwnd && EqualRect( &info->ime_caret.rect, &rect )) return;
++    info->ime_caret.hwnd = hwnd;
++    info->ime_caret.rect = rect;
++    set_ime_composition_rect( hwnd, rect );
++}
++
+ /*****************************************************************
+  *           NtUserSetCaretPos  (win32u.@)
+  */
+@@ -2884,7 +2898,7 @@
+         r.left = x;
+         r.top = y;
+         display_caret( hwnd, &r );
+-        set_ime_composition_rect( hwnd, r );
++        set_ime_caret_rect( hwnd, r );
+         NtUserSetSystemTimer( hwnd, SYSTEM_TIMER_CARET, caret.timeout );
+     }
+     return ret;
+@@ -2919,7 +2933,7 @@
+     if (ret && hidden == 1)  /* hidden was 1 so it's now 0 */
+     {
+         display_caret( hwnd, &r );
+-        set_ime_composition_rect( hwnd, r );
++        set_ime_caret_rect( hwnd, r );
+         NtUserSetSystemTimer( hwnd, SYSTEM_TIMER_CARET, caret.timeout );
+     }
+     return ret;
+--- a/dlls/win32u/message.c
++++ b/dlls/win32u/message.c
+@@ -2599,6 +2599,29 @@
+  *
+  * returns TRUE if the contents of 'msg' should be passed to the application
+  */
++/* 0368: Input methods show their windows where a window was clicked last if it doesn't say where its text is. Remember
++ * a few windows, the click before typing can also have been one on a tool bar. */
++static void remember_click( HWND hwnd, LPARAM pos )
++{
++    struct user_thread_info *info = get_user_thread_info();
++    int i;
++
++    for (i = 0; i < ARRAY_SIZE(info->clicks) - 1; i++) if (info->clicks[i].hwnd == hwnd) break;
++    memmove( info->clicks + 1, info->clicks, i * sizeof(info->clicks[0]) );
++    info->clicks[0].hwnd = hwnd;
++    info->clicks[0].pos = pos;
++}
++
++DWORD get_last_click_pos( HWND hwnd )
++{
++    struct user_thread_info *info = get_user_thread_info();
++    int i;
++
++    hwnd = get_full_window_handle( hwnd );
++    for (i = 0; hwnd && i < ARRAY_SIZE(info->clicks); i++) if (info->clicks[i].hwnd == hwnd) return info->clicks[i].pos;
++    return ~0u;
++}
++
+ static BOOL process_mouse_message( MSG *msg, UINT hw_id, ULONG_PTR extra_info, HWND hwnd_filter,
+                                    UINT first, UINT last, BOOL remove )
+ {
+@@ -2777,6 +2800,8 @@
+         if (message < first || message > last) return FALSE;
+         /* update static double click conditions */
+         if (update) clk_msg = *msg;
++
++        if (remove && msg->message == WM_LBUTTONDOWN && hittest == HTCLIENT) remember_click( msg->hwnd, msg->lParam );
+     }
+     else
+     {
+--- a/dlls/win32u/ntuser_private.h
++++ b/dlls/win32u/ntuser_private.h
+@@ -127,6 +127,8 @@
+     HKL                           kbd_layout;             /* Current keyboard layout */
+     UINT                          kbd_layout_id;          /* Current keyboard layout ID */
+     WCHAR                         dead_char;              /* 0283: dead key waiting for the next character */
++    struct { HWND hwnd; LPARAM pos; } clicks[4];          /* 0368: windows that were clicked last, and where */
++    struct { HWND hwnd; RECT rect; } ime_caret;           /* 0368: caret that the input method knows */
+     struct raw_mouse              raw_mouse;              /* accumulated hardware raw mouse frames */
+     INPUT                         mouse_motion;           /* accumulated hardware mouse motion */
+     HWND                          mouse_hwnd;             /* hardware mouse motion target window */
+--- a/dlls/win32u/win32u_private.h
++++ b/dlls/win32u/win32u_private.h
+@@ -155,6 +155,7 @@
+ extern void track_mouse_menu_bar( HWND hwnd, INT ht, int x, int y );
+ 
+ /* message.c */
++extern DWORD get_last_click_pos( HWND hwnd );
+ extern NTSTATUS server_send_hardware_message( HWND hwnd, UINT flags, const INPUT *input, LPARAM lparam );
+ extern LRESULT send_internal_message_timeout( DWORD dest_pid, DWORD dest_tid, UINT msg, WPARAM wparam,
+                                               LPARAM lparam, UINT flags, UINT timeout,
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -7300,6 +7300,9 @@
+     case NtUserIsCurrentThreadWindow:
+         return HandleToUlong( is_current_thread_window( hwnd ));
+ 
++    case NtUserCallHwnd_GetLastClickPos:
++        return get_last_click_pos( hwnd );
++
+     default:
+         FIXME( "invalid code %u\n", code );
+         return 0;
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -376,7 +376,14 @@
+ 
+     for (count = 0; XCheckIfEvent( data->display, &event, filter_event, (XPointer)(UINT_PTR)mask ); count++)
+     {
+-        if (XFilterEvent( &event, None ) || host_window_filter_event( &event )) continue;
++        if (XFilterEvent( &event, None ))
++        {
++            HWND hwnd;
++            if (event.type == KeyPress && !XFindContext( data->display, event.xkey.window, winContext, (char **)&hwnd ))
++                xim_key_filtered( hwnd, &event.xkey );
++            continue;
++        }
++        if (host_window_filter_event( &event )) continue;
+         get_event_data( &event );
+         call_event_handler( data->display, &event );
+         free_event_data( &event );
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -956,6 +956,7 @@
+ extern void xim_set_result_string( HWND hwnd, const char *str, UINT count );
+ extern XIC X11DRV_get_ic( HWND hwnd );
+ extern void xim_set_focus( HWND hwnd, BOOL focus );
++extern void xim_key_filtered( HWND hwnd, XKeyEvent *event );
+ 
+ #define XEMBED_MAPPED  (1 << 0)
+ 
+--- a/dlls/winex11.drv/xim.c
++++ b/dlls/winex11.drv/xim.c
+@@ -561,6 +561,23 @@
+     return ret;
+ }
+ 
++/* 0368: Here the input method shows the composition itself and doesn't tell us of it, so ask for the position of the text
++ * with every key that it gets. */
++void xim_key_filtered( HWND hwnd, XKeyEvent *event )
++{
++    static const unsigned int control_mask = 1 << 2; /* ControlMask */
++    KeySym keysym = 0;
++    BOOL typing;
++
++    if (!(input_style & XIMPreeditPosition)) return;
++
++    /* a letter, no key that switches the input method */
++    XLookupString( event, NULL, 0, &keysym, NULL );
++    typing = keysym > XK_space && (keysym < 0xfd00 || keysym > 0xffff) &&
++             !(event->state & (control_mask | Mod1Mask | Mod4Mask));
++    NtUserPostMessage( hwnd, WM_WINE_IME_NOTIFY, IMN_WINE_UPDATE_TEXT_POS, typing );
++}
++
+ void xim_set_focus( HWND hwnd, BOOL focus )
+ {
+     XIC xic;
+@@ -578,7 +595,8 @@
+     XVaNestedList attr;
+     XPoint xpoint;
+ 
+-    if (!(input_style & XIMPreeditPosition))
++    /* 0368: input methods that let the program show the composition need the position, too, for their candidates */
++    if (!(input_style & (XIMPreeditPosition | XIMPreeditCallbacks)))
+         return FALSE;
+ 
+     if (!(data = get_win_data( hwnd )) || !data->xic)
+@@ -588,7 +606,7 @@
+     }
+ 
+     xpoint.x = rect.left - data->rects.visible.left;
+-    xpoint.y = rect.top - data->rects.visible.top;
++    xpoint.y = rect.bottom - data->rects.visible.top;
+     attr = XVaCreateNestedList( 0, XNSpotLocation, &xpoint, NULL );
+     if (attr)
+     {
+--- a/dlls/user32/edit.c
++++ b/dlls/user32/edit.c
+@@ -5116,6 +5116,8 @@
+ 
+ 	/* IME messages to make the edit control IME aware */
+ 	case WM_IME_SETCONTEXT:
++		/* 0368: the context belongs to the next window already when this one loses the focus */
++		if (!wParam) break;
+ 		NtUserGetCaretPos(&pt);
+ 		EDIT_UpdateImmCompositionWindow(es, pt.x, pt.y);
+ 		EDIT_UpdateImmCompositionFont(es);
+--- a/dlls/comctl32_v6/edit.c
++++ b/dlls/comctl32_v6/edit.c
+@@ -4959,6 +4959,8 @@
+ 
+     /* IME messages to make the edit control IME aware */
+     case WM_IME_SETCONTEXT:
++        /* 0368: the context belongs to the next window already when this one loses the focus */
++        if (!wParam) break;
+         GetCaretPos(&pt);
+         EDIT_UpdateImmCompositionWindow(es, pt.x, pt.y);
+         EDIT_UpdateImmCompositionFont(es);
+--- a/include/ntuser.h
++++ b/include/ntuser.h
+@@ -670,6 +670,7 @@
+ /* internal WM_IME_NOTIFY wparams, not compatible with Windows */
+ #define IMN_WINE_SET_OPEN_STATUS  0x000f
+ #define IMN_WINE_SET_COMP_STRING  0x0010
++#define IMN_WINE_UPDATE_TEXT_POS  0x0011
+ 
+ /* not compatible with Windows */
+ #define MAKE_FNID(index) ((WORD)(0x8000 | (index)))
+@@ -1326,6 +1327,7 @@
+     NtUserGetFullWindowHandle,
+     NtUserIsCurrentProcessWindow,
+     NtUserIsCurrentThreadWindow,
++    NtUserCallHwnd_GetLastClickPos, /* 0368 */
+ };
+ 
+ static inline void NtUserActivateOtherWindow( HWND hwnd )
+@@ -1403,6 +1405,12 @@
+     return NtUserCallHwnd( hwnd, NtUserCallHwnd_IsWindowVisible );
+ }
+ 
++/* 0368: where the window was clicked last, in client coordinates as in WM_LBUTTONDOWN's lparam, or ~0 */
++static inline DWORD NtUserGetLastClickPos( HWND hwnd )
++{
++    return NtUserCallHwnd( hwnd, NtUserCallHwnd_GetLastClickPos );
++}
++
+ /* NtUserCallHwndParam codes, not compatible with Windows */
+ enum
+ {

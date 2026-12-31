@@ -1,0 +1,196 @@
+riched20: Show Chinese, Japanese and Korean letters that the text's font doesn't have.
+
+Rich edit fields drew boxes, for example in Acrobat's comments, whose font is Adobe Clean. A run with such letters is now measured
+and drawn with Tahoma, which is linked to the fonts of the user's language. Windows changes the font of the text itself; here its
+format stays as it is, only the drawing differs.
+
+Tests: tests/misc/imewin.c rich, with the font "DejaVu Sans"; Wine's riched20 tests: the same results.
+
+--- a/dlls/riched20/editor.h
++++ b/dlls/riched20/editor.h
+@@ -132,6 +132,7 @@
+ void editor_propagate_char_ofs( ME_TextEditor *editor, ME_Paragraph *para, ME_Run *run, int shift );
+ int run_char_ofs( ME_Run *run, int ofs );
+ ME_Run *run_create( ME_Style *s, int nFlags );
++static inline ME_Style *run_font_style( const ME_Run *run ) { return run->font_style ? run->font_style : run->style; }
+ ME_Run *run_insert( ME_TextEditor *editor, ME_Cursor *cursor,
+                     ME_Style *style, const WCHAR *str, int len, int flags );
+ void ME_CheckCharOffsets(ME_TextEditor *editor);
+--- a/dlls/riched20/editstr.h
++++ b/dlls/riched20/editstr.h
+@@ -158,6 +158,7 @@
+ typedef struct tagME_Run
+ {
+   ME_Style *style;
++  ME_Style *font_style; /* 0370: the style with a font that has the letters, if the one of the style doesn't */
+   struct tagME_Paragraph *para; /* ptr to the run's paragraph */
+   int nCharOfs; /* relative to para's offset */
+   int len;      /* length of run's text */
+--- a/dlls/riched20/list.c
++++ b/dlls/riched20/list.c
+@@ -125,6 +125,7 @@
+     }
+     free(item->member.run.glyphs);
+     free(item->member.run.clusters);
++    if (item->member.run.font_style) ME_ReleaseStyle(item->member.run.font_style);
+     ME_ReleaseStyle(item->member.run.style);
+   }
+   free(item);
+--- a/dlls/riched20/paint.c
++++ b/dlls/riched20/paint.c
+@@ -422,7 +422,7 @@
+     if (paint_bg) old_back = SetBkColor( c->hDC, back_color );
+ 
+     if (run->para->nFlags & MEPF_COMPLEX)
+-        ScriptTextOut( c->hDC, &run->style->script_cache, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect,
++        ScriptTextOut( c->hDC, &run_font_style( run )->script_cache, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect,
+                        &run->script_analysis, NULL, 0, run->glyphs, run->num_glyphs, run->advances,
+                        NULL, run->offsets );
+     else
+@@ -474,7 +474,7 @@
+     }
+   }
+ 
+-  select_style( c, run->style );
++  select_style( c, run_font_style( run ) );
+ 
+   if (sel_rgn) ExtSelectClipRgn( hDC, sel_rgn, RGN_DIFF );
+ 
+--- a/dlls/riched20/run.c
++++ b/dlls/riched20/run.c
+@@ -319,6 +319,7 @@
+     new_run->nCharOfs = run->nCharOfs + nOffset;
+     new_run->len = run->len - nOffset;
+     new_run->para = run->para;
++    if ((new_run->font_style = run->font_style)) ME_AddRefStyle( run->font_style );
+     run->len = nOffset;
+     cursor->run = new_run;
+     cursor->nOffset = 0;
+@@ -354,6 +355,7 @@
+ 
+     ME_AddRefStyle( s );
+     run->style = s;
++    run->font_style = NULL;
+     run->reobj = NULL;
+     run->nFlags = flags;
+     run->nCharOfs = -1;
+@@ -556,7 +558,7 @@
+   else
+     str = get_text( run, 0 );
+ 
+-  select_style(c, run->style);
++  select_style(c, run_font_style( run ));
+   GetTextExtentExPointW(c->hDC, str, run->len,
+                         cx, &fit, NULL, &sz);
+   if (closest && fit != run->len)
+@@ -641,7 +643,7 @@
+   else
+       str = get_text( pRun, 0 );
+ 
+-  ME_GetTextExtent(c, str, nOffset, pRun->style, &size);
++  ME_GetTextExtent(c, str, nOffset, run_font_style( pRun ), &size);
+   ME_DestroyString( mask_text );
+   return size.cx;
+ }
+@@ -695,10 +697,10 @@
+   }
+   else
+   {
+-    ME_GetTextExtent(c, get_text( run, 0 ), nLen, run->style, &size);
++    ME_GetTextExtent(c, get_text( run, 0 ), nLen, run_font_style( run ), &size);
+   }
+-  *pAscent = run->style->tm.tmAscent;
+-  *pDescent = run->style->tm.tmDescent;
++  *pAscent = run_font_style( run )->tm.tmAscent;
++  *pDescent = run_font_style( run )->tm.tmDescent;
+   size.cy = *pAscent + *pDescent;
+ 
+   if (run->nFlags & MERF_TAB)
+--- a/dlls/riched20/wrap.c
++++ b/dlls/riched20/wrap.c
+@@ -24,6 +24,8 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(richedit);
+ 
++BOOL WINAPI FontIsLinked( HDC hdc );
++
+ /*
+  * Unsolved problems:
+  *
+@@ -61,6 +63,53 @@
+     return TRUE;
+ }
+ 
++static BOOL is_east_asian( WCHAR ch )
++{
++    return ch >= 0x1100 && (ch < 0x1200 || (ch >= 0x2e80 && ch < 0xa000) || (ch >= 0xa960 && ch < 0xa980) ||
++                            (ch >= 0xac00 && ch < 0xd800) || (ch >= 0xd840 && ch < 0xd880) ||
++                            (ch >= 0xf900 && ch < 0xfb00) || (ch >= 0xfe30 && ch < 0xfe50) || (ch >= 0xff00 && ch < 0xfff0));
++}
++
++/* 0370: Chinese, Japanese and Korean letters that the font doesn't have come from another one. Native changes the format
++ * of the text for that; here it stays as the program wants it, only the text is measured and drawn with the other font.
++ * Tahoma is linked to the fonts of the user's language. */
++static void bind_font( ME_Context *c, ME_Run *run )
++{
++    static const WCHAR linked_font[] = L"Tahoma";
++    CHARFORMAT2W fmt = {.cbSize = sizeof(fmt), .dwMask = CFM_FACE | CFM_CHARSET, .bCharSet = DEFAULT_CHARSET};
++    const WCHAR *text = get_text( run, 0 );
++    WORD glyphs[64];
++    BOOL missing = FALSE;
++    int i, pos, count;
++
++    if (run->font_style)
++    {
++        select_style( c, run->style ); /* it may be the selected one */
++        ME_ReleaseStyle( run->font_style );
++        run->font_style = NULL;
++    }
++
++    if (run->nFlags & MERF_NONTEXT) return;
++    for (i = 0; i < run->len; i++) if (is_east_asian( text[i] )) break;
++    if (i == run->len) return;
++
++    select_style( c, run->style );
++    for (pos = 0; pos < run->len && !missing; pos += count)
++    {
++        count = min( run->len - pos, ARRAY_SIZE(glyphs) );
++        if (GetGlyphIndicesW( c->hDC, text + pos, count, glyphs, GGI_MARK_NONEXISTING_GLYPHS ) == GDI_ERROR) return;
++        for (i = 0; i < count && !missing; i++) missing = glyphs[i] == 0xffff && is_east_asian( text[pos + i] );
++    }
++    if (!missing) return;
++
++    if (!FontIsLinked( c->hDC ))
++    {
++        wcscpy( fmt.szFaceName, linked_font );
++        run->font_style = ME_ApplyStyle( c->editor, run->style, &fmt );
++    }
++    run->script_analysis.fNoGlyphIndex = TRUE; /* linked fonts are only used for characters, not for glyphs */
++}
++
+ static HRESULT shape_run( ME_Context *c, ME_Run *run )
+ {
+     HRESULT hr;
+@@ -80,10 +129,11 @@
+         run->clusters = malloc( run->max_clusters * sizeof(WORD) );
+     }
+ 
+-    select_style( c, run->style );
++    bind_font( c, run );
++    select_style( c, run_font_style( run ) );
+     while (1)
+     {
+-        hr = ScriptShape( c->hDC, &run->style->script_cache, get_text( run, 0 ), run->len, run->max_glyphs,
++        hr = ScriptShape( c->hDC, &run_font_style( run )->script_cache, get_text( run, 0 ), run->len, run->max_glyphs,
+                           &run->script_analysis, run->glyphs, run->clusters, run->vis_attrs, &run->num_glyphs );
+         if (hr != E_OUTOFMEMORY) break;
+         if (run->max_glyphs > 10 * run->len) break; /* something has clearly gone wrong */
+@@ -92,7 +142,7 @@
+     }
+ 
+     if (SUCCEEDED(hr))
+-        hr = ScriptPlace( c->hDC, &run->style->script_cache, run->glyphs, run->num_glyphs, run->vis_attrs,
++        hr = ScriptPlace( c->hDC, &run_font_style( run )->script_cache, run->glyphs, run->num_glyphs, run->vis_attrs,
+                           &run->script_analysis, run->advances, run->offsets, NULL );
+ 
+     if (SUCCEEDED(hr))

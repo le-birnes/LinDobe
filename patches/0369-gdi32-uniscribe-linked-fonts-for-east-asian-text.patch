@@ -1,0 +1,46 @@
+gdi32/uniscribe: Take the linked fonts for Chinese, Japanese and Korean text.
+
+Edit fields showed such text in uniscribe's fallback font "SimSun", thin and with the letter shapes of Chinese, while the same
+text in a label or a menu came from the fonts linked to the selected one, which follow the user's language. Both use the linked
+fonts now.
+
+Tests: tests/misc/asiantext.c ("other font in edit fields"), Wine's usp10:usp10.
+
+--- a/dlls/gdi32/uniscribe/usp10.c
++++ b/dlls/gdi32/uniscribe/usp10.c
+@@ -1889,6 +1889,25 @@
+         lstrcpyW(FaceName,scriptInformation[scriptid].fallbackFont);
+ }
+ 
++/* Chinese, Japanese and Korean text comes from the fonts that are linked to the selected one, as in ExtTextOut. They
++ * are chosen for the user's language, a fallback font would show Japanese with the letter shapes of Chinese. */
++static BOOL use_linked_fonts(HDC hdc, DWORD flags, const SCRIPT_ANALYSIS *psa)
++{
++    if (!(flags & SSA_LINK)) return FALSE;
++
++    switch (psa->eScript)
++    {
++    case Script_CJK_Han:
++    case Script_Ideograph:
++    case Script_Bopomofo:
++    case Script_Kana:
++    case Script_Hangul:
++        return NtGdiFontIsLinked(hdc);
++    default:
++        return FALSE;
++    }
++}
++
+ /***********************************************************************
+  *      ScriptStringAnalyse (USP10.@)
+  *
+@@ -2012,7 +2031,8 @@
+                 goto error;
+             }
+ 
+-            if ((dwFlags & SSA_FALLBACK) && requires_fallback(hdc, sc, &analysis->pItem[i].a, &pStr[analysis->pItem[i].iCharPos], cChar))
++            if ((dwFlags & SSA_FALLBACK) && !use_linked_fonts(hdc, dwFlags, &analysis->pItem[i].a) &&
++                requires_fallback(hdc, sc, &analysis->pItem[i].a, &pStr[analysis->pItem[i].iCharPos], cChar))
+             {
+                 LOGFONTW lf;
+                 GetObjectW(GetCurrentObject(hdc, OBJ_FONT), sizeof(lf), & lf);

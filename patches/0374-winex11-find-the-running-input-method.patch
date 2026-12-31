@@ -1,0 +1,67 @@
+winex11: Find the running input method when XMODIFIERS isn't set.
+
+KDE starts Fcitx 5 by itself in a Wayland session, and nothing sets XMODIFIERS there. Programs got the plain keys then and no
+input method at all. Input methods list themselves on the root window (XIM_SERVERS) and own the selection of that name while they
+run; the first one that does is used. XMODIFIERS counts as before when it is set, also when it is empty.
+
+Test: tests/misc/imewin.c without XMODIFIERS.
+
+--- a/dlls/winex11.drv/xim.c
++++ b/dlls/winex11.drv/xim.c
+@@ -376,6 +376,40 @@
+     XFlush( x11drv_thread_data()->display );
+ }
+ 
++/* 0374: The user's settings normally name the input method in XMODIFIERS. On a Wayland desktop that starts it by itself, as
++ * KDE does with Fcitx 5, nothing sets the variable. Every input method lists itself on the root window, though, and owns the
++ * selection of that name while it runs. */
++static const char *xim_find_server( char *buffer, size_t size )
++{
++    unsigned long count, remaining, i;
++    unsigned char *data = NULL;
++    BOOL found = FALSE;
++    Atom type;
++    int format;
++
++    if (getenv( "XMODIFIERS" )) return "";
++    if (XGetWindowProperty( gdi_display, DefaultRootWindow( gdi_display ), XInternAtom( gdi_display, "XIM_SERVERS", False ),
++                            0, 64, False, XA_ATOM, &type, &format, &count, &remaining, &data ))
++        return "";
++
++    for (i = 0; type == XA_ATOM && format == 32 && i < count && !found; i++)
++    {
++        Atom atom = ((Atom *)data)[i];
++        char *name;
++
++        if (!XGetSelectionOwner( gdi_display, atom ) || !(name = XGetAtomName( gdi_display, atom ))) continue;
++        if (!strncmp( name, "@server=", 8 ) && name[8] && strlen( name ) < size - 4)
++        {
++            snprintf( buffer, size, "@im=%s", name + 8 );
++            found = TRUE;
++        }
++        XFree( name );
++    }
++    if (data) XFree( data );
++    if (found) TRACE( "XMODIFIERS is not set, using %s\n", debugstr_a(buffer) );
++    return found ? buffer : "";
++}
++
+ /***********************************************************************
+  *           xim_init
+  */
+@@ -384,13 +418,14 @@
+     static const WCHAR offthespotW[] = {'o','f','f','t','h','e','s','p','o','t',0};
+     static const WCHAR overthespotW[] = {'o','v','e','r','t','h','e','s','p','o','t',0};
+     static const WCHAR rootW[] = {'r','o','o','t',0};
++    char modifiers[64];
+ 
+     if (!XSupportsLocale())
+     {
+         WARN("X does not support locale.\n");
+         return FALSE;
+     }
+-    if (XSetLocaleModifiers("") == NULL)
++    if (XSetLocaleModifiers( xim_find_server( modifiers, sizeof(modifiers) )) == NULL)
+     {
+         WARN("Could not set locale modifiers.\n");
+         return FALSE;
