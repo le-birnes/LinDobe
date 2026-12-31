@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Files with accents in their names open on every computer.** Wine reads names in the encoding of your system's language. If that language isn't installed, in the Flatpak for example, a file like "São João.psd" couldn't be found. LinDobe uses UTF-8 then, as nearly every computer does.
+- **Lightroom Classic's filmstrip reaches the last photo of a large folder.** On a 4K screen it ended at about photo 278, and later photos could only be reached in the grid. Contributed by a user (patch 0364).
+- **The desktop's file dialogs stay above the app in native Wayland mode.** A click on the app covered them. COSMIC's own dialog doesn't take part yet. Contributed by a user (patch 0365).
+- **The mouse pointer over web panels in native Wayland mode.** The app's window couldn't read the panel's pointer. Contributed by a user, from GE-Proton (patch 0366).
+- **Photoshop's menu is no longer cut off when Hyprland tiles its window** in native Wayland mode. Contributed by a user (patch 0367).
+
 ## 0.9.3 - 2026-12-27
 
 - **Plug-in packages open with a double-click.** LinDobe shows what is in a `.ccx` or `.zxp` file and asks, then Adobe's own installer puts it in place. In a terminal: `lindobe plugin`. The new page [Plug-ins and presets](docs/PLUGINS.md) also covers the other kinds of plug-ins.

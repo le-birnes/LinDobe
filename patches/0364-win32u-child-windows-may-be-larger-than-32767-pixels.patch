@@ -1,0 +1,87 @@
+win32u: Child windows may be larger than 32767 pixels.
+
+SetWindowPos cut every size and position to 16 bits. Lightroom Classic's filmstrip is one child window as wide as all
+its photos, scrolled by moving it to the left. At 4K a photo takes 118 pixels, so the filmstrip ended at photo 278, and
+later photos could only be reached in the grid. A long grid has the same problem in height.
+
+Keep the limit for toplevel windows and lift it for children. Wine's own test notes that Windows 7 does not cut the
+size. What Windows does with the position of a child is not known; without it the far end could not be scrolled to.
+
+Test: tests/misc/widechild.c.
+---
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -4656,6 +4656,34 @@
+     return wvr_flags;
+ }
+ 
++/* NEUTRON wide children: keep the coordinates in range. A toplevel window stays within 16 bits. A child does not:
++ * Lightroom's filmstrip is one child window as wide as all its photos, scrolled by moving it, and the 16-bit limit
++ * cut it off at 32767 pixels (photo 278 at 4K). The limit left for children only keeps sums from overflowing. */
++static void limit_winpos( WINDOWPOS *winpos, UINT flags )
++{
++    int low = -32768, high = 32767;
++
++    if (winpos->x < low || winpos->x > high || winpos->y < low || winpos->y > high || winpos->cx > high || winpos->cy > high)
++    {
++        HWND parent = NtUserGetAncestor( winpos->hwnd, GA_PARENT );
++        if (parent && parent != get_desktop_window() && parent != get_hwnd_message_parent())
++        {
++            high = 0x7ffffff;
++            low = -high;
++        }
++    }
++    if (!(flags & SWP_NOMOVE))
++    {
++        winpos->x = max( low, min( high, winpos->x ));
++        winpos->y = max( low, min( high, winpos->y ));
++    }
++    if (!(flags & SWP_NOSIZE))
++    {
++        winpos->cx = max( 0, min( high, winpos->cx ));
++        winpos->cy = max( 0, min( high, winpos->cy ));
++    }
++}
++
+ /* fix redundant flags and values in the WINDOWPOS structure */
+ static BOOL fixup_swp_flags( WINDOWPOS *winpos, const RECT *old_window_rect, int parent_x, int parent_y )
+ {
+@@ -4671,15 +4699,7 @@
+     winpos->hwnd = win->handle;  /* make it a full handle */
+ 
+     /* Finally make sure that all coordinates are valid */
+-    if (winpos->x < -32768) winpos->x = -32768;
+-    else if (winpos->x > 32767) winpos->x = 32767;
+-    if (winpos->y < -32768) winpos->y = -32768;
+-    else if (winpos->y > 32767) winpos->y = 32767;
+-
+-    if (winpos->cx < 0) winpos->cx = 0;
+-    else if (winpos->cx > 32767) winpos->cx = 32767;
+-    if (winpos->cy < 0) winpos->cy = 0;
+-    else if (winpos->cy > 32767) winpos->cy = 32767;
++    limit_winpos( winpos, 0 );
+ 
+     parent = NtUserGetAncestor( winpos->hwnd, GA_PARENT );
+     if (!is_window_visible( parent )) winpos->flags |= SWP_NOREDRAW;
+@@ -4948,20 +4968,7 @@
+     }
+ 
+     /* Make sure that coordinates are valid for WM_WINDOWPOSCHANGING */
+-    if (!(winpos->flags & SWP_NOMOVE))
+-    {
+-        if (winpos->x < -32768) winpos->x = -32768;
+-        else if (winpos->x > 32767) winpos->x = 32767;
+-        if (winpos->y < -32768) winpos->y = -32768;
+-        else if (winpos->y > 32767) winpos->y = 32767;
+-    }
+-    if (!(winpos->flags & SWP_NOSIZE))
+-    {
+-        if (winpos->cx < 0) winpos->cx = 0;
+-        else if (winpos->cx > 32767) winpos->cx = 32767;
+-        if (winpos->cy < 0) winpos->cy = 0;
+-        else if (winpos->cy > 32767) winpos->cy = 32767;
+-    }
++    limit_winpos( winpos, winpos->flags );
+ 
+     context = set_thread_dpi_awareness_context( get_window_dpi_awareness_context( winpos->hwnd ));
+ 

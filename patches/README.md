@@ -804,3 +804,19 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0363 (2026-12-27): new; PeekMessage( PM_NOREMOVE ) reports a DDE message that can't be unpacked instead of looking for the next
   one: it stayed in the queue and was found again and again. One empty WM_DDE_EXECUTE was enough to hang a program. Found while
   looking for other loops of the kind of 0362. tests/misc/peekgone.c, "dde".
+- 0364 (2026-12-28): new; SetWindowPos no longer cuts the size and position of child windows to 16 bits, toplevel windows keep that.
+  Lightroom Classic's filmstrip is one child window as wide as all its photos (118 pixels each at 4K) and is scrolled by moving it,
+  so it ended at photo 278. A long grid would end the same way in height. Wine's test notes that Windows 7 doesn't cut the size;
+  what Windows does with a child's position isn't known. tests/misc/widechild.c: 16 of 17 checks failed before, none after.
+- 0365 (2026-12-28): new, follow-up to 0331; winewayland exports its toplevels with xdg-foreign and comdlg32 passes the handle to the
+  portal as wayland:HANDLE. The handle is in the name of a window property (__wine_wayland_handle:...), which the server frees with
+  the window. tests/misc/hostdlg.c with GTK's portal: a click on the owner covered the dialog before, on GNOME 50, and doesn't now,
+  nor on COSMIC 1.12. xdg-desktop-portal-cosmic doesn't use the parent. Wine's tests filedlg and itemdlg: no failures.
+- 0366 (2026-12-28): new, from GE-Proton (pull request 946 there); cursor images are shared through a named section, so another
+  process can read a cursor that isn't its own. In native Wayland mode the pointer over an embedded web panel belongs to the
+  app's window, which couldn't draw it. tests/misc/shared-cursor.c. Wine's test cursoricon: 4 checks failed before, none after.
+- 0367 (2026-12-29): new; Hyprland can describe a tile as both tiled and maximized. Keep the tiled state so Wine
+  uses the assigned size without learning it as the monitor's work area. Photoshop's menu was clipped above
+  the window and the same space appeared below its contents. Test: tests/misc/tilearea.c.
+  Changed 2026-12-31: only with Hyprland (it has globals named hyprland_*). Mutter sends both states for every maximized window,
+  and none was maximized any more. tests/misc/showmax.c on Mutter, KWin and Sway, tilearea.c on Hyprland 0.57.2.

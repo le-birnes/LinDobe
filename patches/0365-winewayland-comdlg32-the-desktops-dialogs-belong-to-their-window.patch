@@ -1,0 +1,397 @@
+winewayland, comdlg32: The desktop's file dialogs belong to their window in native Wayland mode, too.
+
+Follow-up to 0331, which names the owner of a dialog only by its X11 window. In native Wayland mode the dialog had no
+owner: a click on the program covered it, and the program looked frozen.
+
+The driver exports every toplevel with xdg-foreign and keeps the handle in the name of a window property, which goes
+away with the window. comdlg32 passes it to the portal as "wayland:HANDLE". An owner without a handle of its own, such
+as a dialog that is part of its owner's surface, takes that of its owner. A window that was just opened may not have its
+handle yet, so comdlg32 waits for it for up to half a second.
+
+GNOME, and GTK's portal on COSMIC, keep the dialog above its window. COSMIC's own portal ignores the parent.
+
+Test: tests/misc/hostdlg.c.
+---
+--- a/dlls/comdlg32/filedlg.c
++++ b/dlls/comdlg32/filedlg.c
+@@ -4537,14 +4537,42 @@
+     return ret;
+ }
+ 
+-/* Name the owner for the portal, so the dialog belongs to it and stays above it. Its X11 window is known; there is no
+- * name yet for a window of the native Wayland driver. */
++/* the native Wayland driver puts the handle into the name of a property, see wayland_surface_export */
++static BOOL CALLBACK find_wayland_handle(HWND hwnd, WCHAR *name, HANDLE value, ULONG_PTR param)
++{
++    static const WCHAR prefix[] = L"__wine_wayland_handle:";
++    char *buffer = (char *)param;
++
++    if (IS_INTRESOURCE(name) || wcsncmp(name, prefix, ARRAY_SIZE(prefix) - 1)) return TRUE;
++    strcpy(buffer, "wayland:");
++    if (WideCharToMultiByte(CP_UTF8, 0, name + ARRAY_SIZE(prefix) - 1, -1, buffer + 8, PORTAL_WINDOW_MAX - 8, NULL, NULL))
++        return FALSE;
++    buffer[0] = 0;
++    return TRUE;
++}
++
++/* Name the owner for the portal, so the dialog belongs to it and stays above it. In native Wayland mode, a dialog of
++ * the program can be a part of its owner's window and have no name of its own: then it's the owner's. */
+ static void portal_set_parent_window(char *buffer, HWND owner)
+ {
+-    HANDLE window = owner ? GetPropW(GetAncestor(owner, GA_ROOT), L"__wine_x11_whole_window") : 0;
++    HANDLE window;
++    int i;
+ 
+-    if (window) sprintf(buffer, "x11:%Ix", (ULONG_PTR)window);
+-    else buffer[0] = 0;
++    buffer[0] = 0;
++    for (owner = owner ? GetAncestor(owner, GA_ROOT) : 0; owner && !buffer[0]; owner = GetWindow(owner, GW_OWNER))
++    {
++        if ((window = GetPropW(owner, L"__wine_x11_whole_window"))) sprintf(buffer, "x11:%Ix", (ULONG_PTR)window);
++        else
++        {
++            /* the handle of a window that was just opened may still be on its way */
++            for (i = 0; EnumPropsExW(owner, find_wayland_handle, (ULONG_PTR)buffer), !buffer[0]; i++)
++            {
++                if (i == 50 || !GetPropW(owner, L"__wine_wayland_exported")) break;
++                Sleep(10);
++            }
++        }
++    }
++    TRACE("%s\n", debugstr_a(buffer));
+ }
+ 
+ /* Without a title the dialog shows the name of the portal program */
+--- a/dlls/winewayland.drv/Makefile.in
++++ b/dlls/winewayland.drv/Makefile.in
+@@ -32,6 +32,7 @@
+ 	window.c \
+ 	window_surface.c \
+ 	wlr-data-control-unstable-v1.xml \
++	xdg-foreign-unstable-v2.xml \
+ 	xdg-output-unstable-v1.xml \
+ 	xdg-shell.xml \
+ 	xdg-toplevel-icon-v1.xml
+--- a/dlls/winewayland.drv/wayland.c
++++ b/dlls/winewayland.drv/wayland.c
+@@ -232,6 +232,11 @@
+         process_wayland.wp_alpha_modifier_v1 =
+             wl_registry_bind(registry, id, &wp_alpha_modifier_v1_interface, 1);
+     }
++    else if (strcmp(interface, "zxdg_exporter_v2") == 0)
++    {
++        process_wayland.zxdg_exporter_v2 =
++            wl_registry_bind(registry, id, &zxdg_exporter_v2_interface, 1);
++    }
+     else if (strcmp(interface, "wp_fractional_scale_manager_v1") == 0)
+     {
+         process_wayland.wp_fractional_scale_manager_v1 =
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -36,6 +36,7 @@
+ #include "relative-pointer-unstable-v1-client-protocol.h"
+ #include "text-input-unstable-v3-client-protocol.h"
+ #include "viewporter-client-protocol.h"
++#include "xdg-foreign-unstable-v2-client-protocol.h"
+ #include "xdg-output-unstable-v1-client-protocol.h"
+ #include "xdg-shell-client-protocol.h"
+ #include "wlr-data-control-unstable-v1-client-protocol.h"
+@@ -194,6 +195,7 @@
+     struct zwlr_data_control_manager_v1 *zwlr_data_control_manager_v1;
+     struct wl_data_device_manager *wl_data_device_manager;
+     struct xdg_toplevel_icon_manager_v1 *xdg_toplevel_icon_manager_v1;
++    struct zxdg_exporter_v2 *zxdg_exporter_v2;
+     struct wp_cursor_shape_manager_v1 *wp_cursor_shape_manager_v1;
+     struct wp_pointer_warp_v1 *wp_pointer_warp_v1;
+     struct wp_alpha_modifier_v1 *wp_alpha_modifier_v1;
+@@ -321,6 +323,9 @@
+     struct wp_alpha_modifier_surface_v1 *wp_alpha_modifier_surface_v1;
+     /* wl14: the xdg_toplevel that xdg_toplevel_set_parent was last sent for, and the parent it got */
+     struct xdg_toplevel *parent_set_for, *parent_toplevel;
++    /* a toplevel's name for other programs, and the window property that has it for comdlg32 */
++    struct zxdg_exported_v2 *zxdg_exported_v2;
++    WCHAR exported_prop[128];
+     /* 0235: WAYLAND_SURFACE_ROLE_POPUP: the toplevel window it is placed on, where it was last placed (in the
+      * parent's surface coordinates), and whether the compositor dismissed it */
+     HWND popup_parent;
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -897,6 +897,49 @@
+     return ret;
+ }
+ 
++/* set while a toplevel has an exported handle or waits for it */
++static const WCHAR exported_prop[] = {'_','_','w','i','n','e','_','w','a','y','l','a','n','d','_','e','x','p','o','r','t','e','d',0};
++
++static void exported_handle(void *user_data, struct zxdg_exported_v2 *exported, const char *handle)
++{
++    static const WCHAR prefix[] = {'_','_','w','i','n','e','_','w','a','y','l','a','n','d','_','h','a','n','d','l','e',':',0};
++    struct wayland_surface *surface;
++    struct wayland_win_data *data;
++    HWND hwnd = user_data;
++    size_t i, len = strlen(handle);
++
++    TRACE("hwnd=%p handle=%s\n", hwnd, debugstr_a(handle));
++
++    if (!(data = wayland_win_data_get(hwnd))) return;
++    if ((surface = data->wayland_surface) && surface->zxdg_exported_v2 == exported &&
++        ARRAY_SIZE(prefix) + len <= ARRAY_SIZE(surface->exported_prop))
++    {
++        /* The handle is a text and a property holds a number, so it goes into the name of the property. The server
++         * frees that with the window, also when the program is killed; an atom would stay. */
++        if (surface->exported_prop[0]) NtUserRemoveProp(hwnd, surface->exported_prop);
++        memcpy(surface->exported_prop, prefix, sizeof(prefix));
++        for (i = 0; i <= len; i++) surface->exported_prop[ARRAY_SIZE(prefix) - 1 + i] = (unsigned char)handle[i];
++        NtUserSetProp(hwnd, surface->exported_prop, (HANDLE)1);
++    }
++    wayland_win_data_release(data);
++}
++
++static const struct zxdg_exported_v2_listener exported_listener =
++{
++    exported_handle
++};
++
++/* Ask for a name that other programs can use for this toplevel: the desktop's file dialogs belong to it then, as with
++ * the X11 driver's __wine_x11_whole_window. The answer comes later, in the thread that reads the events. */
++static void wayland_surface_export(struct wayland_surface *surface)
++{
++    if (!process_wayland.zxdg_exporter_v2) return;
++    surface->zxdg_exported_v2 = zxdg_exporter_v2_export_toplevel(process_wayland.zxdg_exporter_v2, surface->wl_surface);
++    if (!surface->zxdg_exported_v2) return;
++    zxdg_exported_v2_add_listener(surface->zxdg_exported_v2, &exported_listener, surface->hwnd);
++    NtUserSetProp(surface->hwnd, exported_prop, (HANDLE)1);
++}
++
+ /**********************************************************************
+  *          wayland_surface_make_toplevel
+  *
+@@ -931,6 +974,7 @@
+     wayland_surface_set_title(surface, text);
+ 
+     wayland_surface_assign_icon(surface);
++    wayland_surface_export(surface);
+ 
+     wayland_surface_init_fractional_scale(surface, 1.0);
+ 
+@@ -1014,6 +1058,17 @@
+ 
+     case WAYLAND_SURFACE_ROLE_TOPLEVEL:
+         popups_lose_parent(surface->hwnd);   /* 0235: before their parent goes */
++        if (surface->zxdg_exported_v2)
++        {
++            zxdg_exported_v2_destroy(surface->zxdg_exported_v2);
++            surface->zxdg_exported_v2 = NULL;
++            NtUserRemoveProp(surface->hwnd, exported_prop);
++        }
++        if (surface->exported_prop[0])
++        {
++            NtUserRemoveProp(surface->hwnd, surface->exported_prop);
++            surface->exported_prop[0] = 0;
++        }
+         if (surface->xdg_toplevel_icon)
+         {
+             xdg_toplevel_icon_manager_v1_set_icon(
+--- /dev/null
++++ b/dlls/winewayland.drv/xdg-foreign-unstable-v2.xml
+@@ -0,0 +1,200 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="xdg_foreign_unstable_v2">
++
++  <copyright>
++    Copyright © 2015-2016 Red Hat Inc.
++
++    Permission is hereby granted, free of charge, to any person obtaining a
++    copy of this software and associated documentation files (the "Software"),
++    to deal in the Software without restriction, including without limitation
++    the rights to use, copy, modify, merge, publish, distribute, sublicense,
++    and/or sell copies of the Software, and to permit persons to whom the
++    Software is furnished to do so, subject to the following conditions:
++
++    The above copyright notice and this permission notice (including the next
++    paragraph) shall be included in all copies or substantial portions of the
++    Software.
++
++    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
++    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
++    DEALINGS IN THE SOFTWARE.
++  </copyright>
++
++  <description summary="Protocol for exporting xdg surface handles">
++    This protocol specifies a way for making it possible to reference a surface
++    of a different client. With such a reference, a client can, by using the
++    interfaces provided by this protocol, manipulate the relationship between
++    its own surfaces and the surface of some other client. For example, stack
++    some of its own surface above the other clients surface.
++
++    In order for a client A to get a reference of a surface of client B, client
++    B must first export its surface using xdg_exporter.export_toplevel. Upon
++    doing this, client B will receive a handle (a unique string) that it may
++    share with client A in some way (for example D-Bus). After client A has
++    received the handle from client B, it may use xdg_importer.import_toplevel
++    to create a reference to the surface client B just exported. See the
++    corresponding requests for details.
++
++    A possible use case for this is out-of-process dialogs. For example when a
++    sandboxed client without file system access needs the user to select a file
++    on the file system, given sandbox environment support, it can export its
++    surface, passing the exported surface handle to an unsandboxed process that
++    can show a file browser dialog and stack it above the sandboxed client's
++    surface.
++
++    Warning! The protocol described in this file is experimental and backward
++    incompatible changes may be made. Backward compatible changes may be added
++    together with the corresponding interface version bump. Backward
++    incompatible changes are done by bumping the version number in the protocol
++    and interface names and resetting the interface version. Once the protocol
++    is to be declared stable, the 'z' prefix and the version number in the
++    protocol and interface names are removed and the interface version number is
++    reset.
++  </description>
++
++  <interface name="zxdg_exporter_v2" version="1">
++    <description summary="interface for exporting surfaces">
++      A global interface used for exporting surfaces that can later be imported
++      using xdg_importer.
++    </description>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the xdg_exporter object">
++	Notify the compositor that the xdg_exporter object will no longer be
++	used.
++      </description>
++    </request>
++
++    <enum name="error">
++      <description summary="error values">
++        These errors can be emitted in response to invalid xdg_exporter
++        requests.
++      </description>
++      <entry name="invalid_surface" value="0" summary="surface is not an xdg_toplevel"/>
++    </enum>
++
++    <request name="export_toplevel">
++      <description summary="export a toplevel surface">
++	The export_toplevel request exports the passed surface so that it can later be
++	imported via xdg_importer. When called, a new xdg_exported object will
++	be created and xdg_exported.handle will be sent immediately. See the
++	corresponding interface and event for details.
++
++	A surface may be exported multiple times, and each exported handle may
++	be used to create an xdg_imported multiple times. Only xdg_toplevel
++        equivalent surfaces may be exported, otherwise an invalid_surface
++        protocol error is sent.
++      </description>
++      <arg name="id" type="new_id" interface="zxdg_exported_v2"
++	   summary="the new xdg_exported object"/>
++      <arg name="surface" type="object" interface="wl_surface"
++	   summary="the surface to export"/>
++    </request>
++  </interface>
++
++  <interface name="zxdg_importer_v2" version="1">
++    <description summary="interface for importing surfaces">
++      A global interface used for importing surfaces exported by xdg_exporter.
++      With this interface, a client can create a reference to a surface of
++      another client.
++    </description>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the xdg_importer object">
++	Notify the compositor that the xdg_importer object will no longer be
++	used.
++      </description>
++    </request>
++
++    <request name="import_toplevel">
++      <description summary="import a toplevel surface">
++	The import_toplevel request imports a surface from any client given a handle
++	retrieved by exporting said surface using xdg_exporter.export_toplevel.
++	When called, a new xdg_imported object will be created. This new object
++	represents the imported surface, and the importing client can
++	manipulate its relationship using it. See xdg_imported for details.
++      </description>
++      <arg name="id" type="new_id" interface="zxdg_imported_v2"
++	   summary="the new xdg_imported object"/>
++      <arg name="handle" type="string"
++	   summary="the exported surface handle"/>
++    </request>
++  </interface>
++
++  <interface name="zxdg_exported_v2" version="1">
++    <description summary="an exported surface handle">
++      An xdg_exported object represents an exported reference to a surface. The
++      exported surface may be referenced as long as the xdg_exported object not
++      destroyed. Destroying the xdg_exported invalidates any relationship the
++      importer may have established using xdg_imported.
++    </description>
++
++    <request name="destroy" type="destructor">
++      <description summary="unexport the exported surface">
++	Revoke the previously exported surface. This invalidates any
++	relationship the importer may have set up using the xdg_imported created
++	given the handle sent via xdg_exported.handle.
++      </description>
++    </request>
++
++    <event name="handle">
++      <description summary="the exported surface handle">
++	The handle event contains the unique handle of this exported surface
++	reference. It may be shared with any client, which then can use it to
++	import the surface by calling xdg_importer.import_toplevel. A handle
++	may be used to import the surface multiple times.
++      </description>
++      <arg name="handle" type="string" summary="the exported surface handle"/>
++    </event>
++  </interface>
++
++  <interface name="zxdg_imported_v2" version="1">
++    <description summary="an imported surface handle">
++      An xdg_imported object represents an imported reference to surface exported
++      by some client. A client can use this interface to manipulate
++      relationships between its own surfaces and the imported surface.
++    </description>
++
++    <enum name="error">
++      <description summary="error values">
++        These errors can be emitted in response to invalid xdg_imported
++        requests.
++      </description>
++      <entry name="invalid_surface" value="0" summary="surface is not an xdg_toplevel"/>
++    </enum>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the xdg_imported object">
++	Notify the compositor that it will no longer use the xdg_imported
++	object. Any relationship that may have been set up will at this point
++	be invalidated.
++      </description>
++    </request>
++
++    <request name="set_parent_of">
++      <description summary="set as the parent of some surface">
++        Set the imported surface as the parent of some surface of the client.
++        The passed surface must be an xdg_toplevel equivalent, otherwise an
++        invalid_surface protocol error is sent. Calling this function sets up
++        a surface to surface relation with the same stacking and positioning
++        semantics as xdg_toplevel.set_parent.
++      </description>
++      <arg name="surface" type="object" interface="wl_surface"
++	   summary="the child surface"/>
++    </request>
++
++    <event name="destroyed">
++      <description summary="the imported surface handle has been destroyed">
++	The imported surface handle has been destroyed and any relationship set
++	up has been invalidated. This may happen for various reasons, for
++	example if the exported surface or the exported surface handle has been
++	destroyed, if the handle used for importing was invalid.
++      </description>
++    </event>
++  </interface>
++
++</protocol>
