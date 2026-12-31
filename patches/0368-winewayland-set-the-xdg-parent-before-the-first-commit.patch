@@ -1,0 +1,53 @@
+Subject: [PATCH] winewayland: Set the xdg parent before the first commit.
+
+Photoshop's progress dialog (Remove tool) sometimes filled the whole tile area on Hyprland.
+
+- The first commit of a new xdg_toplevel was sent and flushed before xdg_toplevel.set_parent. The compositor answers
+  that commit with a size: Hyprland leaves it to the client if the window has a parent, and suggests the size of a tile
+  if not. Which one the dialog got depended on whether both requests arrived together. The parent is now set first.
+- parent_set_for kept the address of a destroyed xdg_toplevel. When a dialog was shown again and its new xdg_toplevel
+  got the same address, the parent was taken for already set and never sent. It is cleared with the role.
+---
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -397,6 +397,7 @@
+ void wayland_surface_destroy(struct wayland_surface *surface);
+ void wayland_surface_set_minimized(struct wayland_surface *surface);
+ void wayland_surface_make_toplevel(struct wayland_surface *surface);
++void wayland_surface_update_xdg_parent(HWND hwnd, struct wayland_surface *surface);
+ void wayland_surface_make_subsurface(struct wayland_surface *surface,
+                                      struct wayland_surface *parent);
+ void wayland_surface_make_popup(struct wayland_surface *surface, struct wayland_surface *parent, BOOL menu);
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -939,6 +939,10 @@
+ 
+     wayland_surface_init_fractional_scale(surface, 1.0);
+ 
++    /* Before the first commit: the compositor answers that with a size. Hyprland gave a dialog without a parent the
++     * size of a tile. */
++    wayland_surface_update_xdg_parent(surface->hwnd, surface);
++
+     wl_surface_commit(surface->wl_surface);
+     wl_display_flush(process_wayland.wl_display);
+ 
+@@ -1033,6 +1037,8 @@
+             xdg_toplevel_destroy(surface->xdg_toplevel);
+             surface->xdg_toplevel = NULL;
+         }
++        /* the next xdg_toplevel can get the same address, and has no parent yet */
++        surface->parent_set_for = surface->parent_toplevel = NULL;
+ 
+         if (surface->xdg_surface)
+         {
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -176,7 +176,7 @@
+  * xdg_toplevel as xdg parent. That is how a Wayland compositor tells a dialog from a main window: Hyprland
+  * floats it centred over the parent instead of tiling it (X11 gets the same from WM_TRANSIENT_FOR). Without
+  * it a resizable dialog was tiled to a strip of the screen and its fixed layout was cut off. */
+-static void wayland_surface_update_xdg_parent(HWND hwnd, struct wayland_surface *surface)
++void wayland_surface_update_xdg_parent(HWND hwnd, struct wayland_surface *surface)
+ {
+     struct xdg_toplevel *parent = NULL;
+     struct wayland_win_data *owner_data;
