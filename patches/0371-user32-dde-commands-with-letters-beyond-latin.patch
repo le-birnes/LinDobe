@@ -1,0 +1,63 @@
+user32: Take a DDE command with letters beyond the Western ones for what it is.
+
+A DDE command can be ANSI or Unicode text, and nothing in the message says which. Wine took it for ANSI as soon as one character
+was above 255, so a command with a Japanese file name or a long dash in it arrived as rubbish, or not at all.
+
+With a PDF open, Acrobat hands a second one to the running window like this, "[FileOpen("C:\...\写真.pdf")]". Instead of the file
+came "Fatal Error: Acrobat failed to send a DDE command".
+
+Windows decides by the first character, as Wine's own test has recorded there. Commands start with "[", so this is right for them.
+
+Test: Wine's user32:dde, five checks were marked as known faults and succeed now.
+
+--- a/dlls/user32/dde_server.c
++++ b/dlls/user32/dde_server.c
+@@ -745,13 +745,11 @@
+     return pXAct;
+ }
+ 
++/* Windows decides this by the first character, commands start with '[' */
+ static BOOL data_looks_unicode( const WCHAR *data, DWORD size )
+ {
+-    DWORD i;
+-
+     if (size % sizeof(WCHAR)) return FALSE;
+-    for (i = 0; i < size / sizeof(WCHAR); i++) if (data[i] > 255) return FALSE;
+-    return TRUE;
++    return !size || data[0] <= 255;
+ }
+ 
+ /* convert data to Unicode, unless it looks like it's already Unicode */
+--- a/dlls/user32/tests/dde.c
++++ b/dlls/user32/tests/dde.c
+@@ -2530,15 +2530,15 @@
+         case 5: /* Chinese with latin characters begin */
+             if (unicode_server && unicode_client)
+             {
+-                todo_wine ok(size == size_w, "Wrong size %ld expected %ld, msg_index=%d\n", size, size_w, msg_index);
++                ok(size == size_w, "Wrong size %ld expected %ld, msg_index=%d\n", size, size_w, msg_index);
+                 MultiByteToWideChar(CP_ACP, 0, test_cmd_w_to_a, size_w, test_cmd_a_to_w,
+                                     ARRAY_SIZE(test_cmd_a_to_w));
+-                todo_wine ok(!lstrcmpW((WCHAR*)buffer, cmd_w),
++                ok(!lstrcmpW((WCHAR*)buffer, cmd_w),
+                              "Expected %s got %s, msg_index=%d\n", wine_dbgstr_w(cmd_w), wine_dbgstr_w((WCHAR *)buffer), msg_index);
+             }
+             else if (unicode_server)
+             {
+-                todo_wine ok(size == size_w, "Wrong size %ld expected %ld, msg_index=%d\n", size, size_w, msg_index);
++                ok(size == size_w, "Wrong size %ld expected %ld, msg_index=%d\n", size, size_w, msg_index);
+                 MultiByteToWideChar(CP_ACP, 0, test_cmd_w_to_a, size_w, test_cmd_a_to_w,
+                                     ARRAY_SIZE(test_cmd_a_to_w));
+                 if (!is_cjk())
+@@ -2556,9 +2556,9 @@
+             }
+             else
+             {
+-                todo_wine ok(size == size_w_to_a || size == (size_w_to_a - 1), "Wrong size %ld expected %ld or %ld, msg_index=%d\n",
++                ok(size == size_w_to_a || size == (size_w_to_a - 1), "Wrong size %ld expected %ld or %ld, msg_index=%d\n",
+                              size, size_w_to_a, size_w_to_a - 1, msg_index);
+-                todo_wine ok(!lstrcmpA((CHAR*)buffer, test_cmd_w_to_a), "Expected %s, got %s, msg_index=%d\n",
++                ok(!lstrcmpA((CHAR*)buffer, test_cmd_w_to_a), "Expected %s, got %s, msg_index=%d\n",
+                              test_cmd_w_to_a, buffer, msg_index);
+             }
+             break;

@@ -820,3 +820,15 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   the window and the same space appeared below its contents. Test: tests/misc/tilearea.c.
   Changed 2026-12-31: only with Hyprland (it has globals named hyprland_*). Mutter sends both states for every maximized window,
   and none was maximized any more. tests/misc/showmax.c on Mutter, KWin and Sway, tilearea.c on Hyprland 0.57.2.
+- 0368 (2026-12-31): new; the input method's window and the composition appear at the text (Fcitx 5, IBus). Each program states the
+  place of its text in its own way, the ways of Photoshop, Illustrator, Acrobat, edit fields and plain carets are all passed on
+  now. imm32, win32u, winex11, both edit fields. tests/misc/imewin.c, eight kinds of fields, in both styles of Fcitx 5.
+- 0369 (2026-12-31): new; edit fields show East Asian text in the linked fonts, as TextOut does. tests/misc/asiantext.c.
+- 0370 (2026-12-31): new; rich edit fields draw East Asian letters that the text's font lacks with Tahoma and its linked fonts.
+- 0371 (2026-12-31): new; a DDE command that starts with a Western character and holds others is Unicode. Acrobat's second PDF with
+  a Japanese name. Five known faults in Wine's test user32:dde are gone.
+- 0372 (2026-12-31): new; the names of Microsoft's East Asian fonts stand for the system's own fonts. tests/misc/asiantext.c in a
+  new installation: 24 boxes and 4 blanks in 56 words before, none after, in five system languages.
+- 0373 (2026-12-31): new; DirectWrite: zh-CN, zh-TW, zh-HK and ko-KR get their own letter shapes, and the fonts of 0372 stand in
+  where Noto Sans CJK is missing.
+- 0374 (2026-12-31): new; without XMODIFIERS the running input method is found through XIM_SERVERS. tests/misc/imewin.c.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Japanese, Chinese and Korean are shown everywhere.** In new installations, menus, dialogs and lists had boxes or nothing in their place, and Chinese and Korean text got Japanese letter shapes. LinDobe now takes the fonts of your system; install one such as Noto Sans CJK if you have none (patches 0369, 0370, 0372 and 0373).
+- **Typing Japanese, Chinese and Korean with Fcitx 5 or IBus.** The suggestions and the text you are composing appear where the text is, in the apps' documents and in their fields (patch 0368). It also works when the desktop doesn't set `XMODIFIERS`, as KDE on Wayland (patch 0374).
+- **Acrobat opens a second PDF with a Japanese name.** It said "Acrobat failed to send a DDE command" (patch 0371).
 - **Files with accents in their names open on every computer.** Wine reads names in the encoding of your system's language. If that language isn't installed, in the Flatpak for example, a file like "São João.psd" couldn't be found. LinDobe uses UTF-8 then, as nearly every computer does.
 - **Lightroom Classic's filmstrip reaches the last photo of a large folder.** On a 4K screen it ended at about photo 278, and later photos could only be reached in the grid. Contributed by a user (patch 0364).
 - **The desktop's file dialogs stay above the app in native Wayland mode.** A click on the app covered them. COSMIC's own dialog doesn't take part yet. Contributed by a user (patch 0365).
