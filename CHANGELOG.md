@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.4 - 2026-12-31
 
 - **Japanese, Chinese and Korean are shown everywhere.** In new installations, menus, dialogs and lists had boxes or nothing in their place, and Chinese and Korean text got Japanese letter shapes. LinDobe now takes the fonts of your system; install one such as Noto Sans CJK if you have none (patches 0369, 0370, 0372 and 0373).
 - **Typing Japanese, Chinese and Korean with Fcitx 5 or IBus.** The suggestions and the text you are composing appear where the text is, in the apps' documents and in their fields (patch 0368). It also works when the desktop doesn't set `XMODIFIERS`, as KDE on Wayland (patch 0374).
