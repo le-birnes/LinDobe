@@ -331,6 +331,7 @@ to WineHQ; help with that is very welcome.
 | 0372 | win32u | Menus, dialogs and lists show Chinese, Japanese and Korean with the system's fonts. New installations showed boxes, or nothing |
 | 0373 | dwrite | Chinese and Korean text gets its own letter shapes instead of the Japanese ones, with any font that has them |
 | 0374 | winex11 | The running input method is found when the desktop doesn't set `XMODIFIERS`, as KDE with Fcitx 5 on Wayland |
+| 0375 | winex11 | KDE/XWayland: a frame update no longer re-minimizes a window that the host has already restored, as seen in Lightroom Cloud 10.1 ([#268](https://github.com/le-birnes/LinDobe/issues/268)) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
