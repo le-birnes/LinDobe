@@ -832,3 +832,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0373 (2026-12-31): new; DirectWrite: zh-CN, zh-TW, zh-HK and ko-KR get their own letter shapes, and the fonts of 0372 stand in
   where Noto Sans CJK is missing.
 - 0374 (2026-12-31): new; without XMODIFIERS the running input method is found through XIM_SERVERS. tests/misc/imewin.c.
+- 0375 (2026-12-31): new; a window that the desktop has restored isn't minimised again when the app refreshes its frame before Wine
+  has caught up. Lightroom on KDE under XWayland minimised itself about 0.13 s after a click on its taskbar entry, now and then. The
+  contributor saw the guard step in 9 times in Lightroom, with no fault left. tests/misc/x11restore.* passes with and without it.
+- 0376 (2026-12-31): new; a filtered PeekMessage finds pointer messages (pen, touch). Without it Wine's menus never got rid of the
+  first one: a menu opened with a pen stayed open, used a processor and kept the pointer of the whole desktop. Upstream has the
+  same range list. tests/misc/penmenu.py: menus opened, highlighted, switched, chosen from and closed in Notepad and Photoshop.

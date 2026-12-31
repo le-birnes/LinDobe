@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Menus work with a tablet pen.** A menu opened with the pen could hang: nothing in it reacted, it didn't close, and the pointer
+  was stuck to it. Touch screens use the same messages, so they should gain from it too; only a pen was tested (patch 0376).
+- **Lightroom no longer minimizes itself again after a click on its taskbar entry.** It happened now and then on KDE.
+  Contributed by a user (patch 0375).
+
 ## 0.9.4 - 2026-12-31
 
 - **Japanese, Chinese and Korean are shown everywhere.** In new installations, menus, dialogs and lists had boxes or nothing in their place, and Chinese and Korean text got Japanese letter shapes. LinDobe now takes the fonts of your system; install one such as Noto Sans CJK if you have none (patches 0369, 0370, 0372 and 0373).

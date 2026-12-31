@@ -1,0 +1,24 @@
+server: Let a filtered PeekMessage find pointer messages.
+
+filter_contains_hw_range() lists the ranges of hardware messages and left out WM_POINTERUPDATE .. WM_POINTERLEAVE. A program
+that looks at the next message and then takes out just that one got it the first time and never the second. Wine's menus do
+exactly this: with a pen hovering, a menu stayed open for ever, took a processor and kept the pointer of the whole desktop.
+Pointer messages come from pens and from touch screens.
+
+--- a/server/queue.c
++++ b/server/queue.c
+@@ -813,11 +813,13 @@
+      *   WM_NCMOUSEFIRST .. WM_NCMOUSELAST
+      *   WM_INPUT_DEVICE_CHANGE .. WM_KEYLAST
+      *   WM_MOUSEFIRST .. WM_MOUSELAST
++     *   WM_POINTERUPDATE .. WM_POINTERLEAVE
+      */
+     if (last < WM_NCMOUSEFIRST) return 0;
+     if (first > WM_NCMOUSELAST && last < WM_INPUT_DEVICE_CHANGE) return 0;
+     if (first > WM_KEYLAST && last < WM_MOUSEFIRST) return 0;
+-    if (first > WM_MOUSELAST) return 0;
++    if (first > WM_MOUSELAST && last < WM_POINTERUPDATE) return 0;
++    if (first > WM_POINTERLEAVE) return 0;
+     return 1;
+ }
+ 
