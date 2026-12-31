@@ -19,7 +19,7 @@ frame in WM_NCACTIVATE and when a restore command arrives while IsIconic is true
 ## Initial results
 
 - Original bundled Wine: 20/20 basic maximized cycles and 20/20 enhanced cycles.
-- Candidate 0364: the rebuilt winex11.so loaded from an isolated runtime copy;
+- Candidate (now 0375): the rebuilt winex11.so loaded from an isolated runtime copy;
   20/20 enhanced maximized cycles and 20/20 enhanced normal cycles.
 - No candidate-specific guard trace was observed in the synthetic tests. They
   are smoke/regression checks, not a reproduction of the real Lightroom race.

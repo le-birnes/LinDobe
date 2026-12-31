@@ -331,6 +331,8 @@ to WineHQ; help with that is very welcome.
 | 0372 | win32u | Menus, dialogs and lists show Chinese, Japanese and Korean with the system's fonts. New installations showed boxes, or nothing |
 | 0373 | dwrite | Chinese and Korean text gets its own letter shapes instead of the Japanese ones, with any font that has them |
 | 0374 | winex11 | The running input method is found when the desktop doesn't set `XMODIFIERS`, as KDE with Fcitx 5 on Wayland |
+| 0375 | winex11 | A window restored from the taskbar no longer minimises itself again right away (Lightroom on KDE). Contributed by a user |
+| 0376 | wineserver | Menus work with a pen (and should with a finger): they highlight, switch and close. They used to hang, and the pointer with them |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
