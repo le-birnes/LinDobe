@@ -320,6 +320,8 @@ to WineHQ; help with that is very welcome.
 | 0361 | shell32 | Lists of files with icons, in Bridge and Wine's Open dialog for example, no longer close another file, event or thread of the app. InDesign's documents have their icon |
 | 0362 | server | An app no longer hangs when another thread or process touches one of its windows at the moment it closes |
 | 0363 | win32u | An empty DDE command from another program no longer hangs the app that gets it |
+| 0368 | winewayland | Dialogs no longer fill the whole screen now and then on Hyprland, for example Photoshop's progress window of the Remove tool |
+| 0369 | winewayland | No black box over the left end of After Effects' title bar after its panels are resized |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

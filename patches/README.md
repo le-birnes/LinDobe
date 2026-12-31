@@ -804,3 +804,10 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0363 (2026-12-27): new; PeekMessage( PM_NOREMOVE ) reports a DDE message that can't be unpacked instead of looking for the next
   one: it stayed in the queue and was found again and again. One empty WM_DDE_EXECUTE was enough to hang a program. Found while
   looking for other loops of the kind of 0362. tests/misc/peekgone.c, "dde".
+- 0368 (2026-12-30, contributed): new; winewayland sets the xdg parent before the first commit of a toplevel. 0216 sent it after that
+  commit, which was flushed already. The compositor answers the commit with a size, and Hyprland suggests the size of a tile for a
+  window without a parent, so a dialog filled the tile area when the two requests didn't arrive together. The parent is also
+  forgotten with its xdg_toplevel: a new one at the same address was taken for one that has it already.
+- 0369 (2026-12-30, contributed): new; winewayland hides the client surface of a child window that is 0x0, as those of hidden
+  windows. The new viewport size counts from the next present, which an empty window doesn't get, so its last picture stayed in
+  the corner of the toplevel.
