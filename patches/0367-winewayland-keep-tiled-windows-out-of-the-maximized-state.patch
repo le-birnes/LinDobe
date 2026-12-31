@@ -1,0 +1,21 @@
+Subject: [PATCH] winewayland: Keep tiled windows out of the maximized state
+
+Hyprland reports maximized and tiled together for some tiled windows.
+Learning the tile size as the monitor work area makes Photoshop lay out
+its custom frame relative to the wrong origin. Keep the tiled state
+and use its size without reporting a maximized window to Win32.
+
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -206,6 +206,11 @@
+         }
+     }
+ 
++    /* Hyprland advertises maximized on tiles as well. A tile has its own
++     * geometry and must not be used as the monitor work area. */
++    if (config_state & WAYLAND_SURFACE_CONFIG_STATE_TILED)
++        config_state &= ~WAYLAND_SURFACE_CONFIG_STATE_MAXIMIZED;
++
+     TRACE("hwnd=%p %dx%d,%#x activated %d\n", hwnd, width, height, config_state, activated);
+ 
+     if (!(data = wayland_win_data_get(hwnd))) return;

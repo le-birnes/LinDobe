@@ -812,3 +812,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   portal as wayland:HANDLE. The handle is in the name of a window property (__wine_wayland_handle:...), which the server frees with
   the window. tests/misc/hostdlg.c with GTK's portal: a click on the owner covered the dialog before, on GNOME 50, and doesn't now,
   nor on COSMIC 1.12. xdg-desktop-portal-cosmic doesn't use the parent. Wine's tests filedlg and itemdlg: no failures.
+- 0367 (2026-12-29): new; Hyprland can describe a tile as both tiled and maximized. Keep the tiled state so Wine
+  uses the assigned size without learning it as the monitor's work area. Photoshop's menu was clipped above
+  the window and the same space appeared below its contents. Test: tests/misc/tilearea.c.

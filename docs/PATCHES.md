@@ -323,6 +323,7 @@ to WineHQ; help with that is very welcome.
 | 0364 | win32u | Windows inside other windows can be larger than 32767 pixels. Lightroom Classic's filmstrip ended there, on a 4K screen at about photo 278 of a folder, and later photos could only be reached in the grid |
 | 0365 | winewayland, comdlg32 | Native Wayland mode: the desktop's file dialogs belong to the app's window, as in X11 mode, so a click on the app no longer covers them. COSMIC's own file dialog ignores this so far |
 | 0366 | win32u | Share cursor images across processes so an embedded Chromium panel can keep its pointer when the host owns its Wayland window |
+| 0367 | winewayland | Tiled windows keep their compositor-assigned size without being treated as maximized, so Photoshop's menu stays visible |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
