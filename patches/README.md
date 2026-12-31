@@ -804,3 +804,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0363 (2026-12-27): new; PeekMessage( PM_NOREMOVE ) reports a DDE message that can't be unpacked instead of looking for the next
   one: it stayed in the queue and was found again and again. One empty WM_DDE_EXECUTE was enough to hang a program. Found while
   looking for other loops of the kind of 0362. tests/misc/peekgone.c, "dde".
+- 0364 (2026-12-28): new; SetWindowPos no longer cuts the size and position of child windows to 16 bits, toplevel windows keep that.
+  Lightroom Classic's filmstrip is one child window as wide as all its photos (118 pixels each at 4K) and is scrolled by moving it,
+  so it ended at photo 278. A long grid would end the same way in height. Wine's test notes that Windows 7 doesn't cut the size;
+  what Windows does with a child's position isn't known. tests/misc/widechild.c: 16 of 17 checks failed before, none after.

@@ -320,6 +320,7 @@ to WineHQ; help with that is very welcome.
 | 0361 | shell32 | Lists of files with icons, in Bridge and Wine's Open dialog for example, no longer close another file, event or thread of the app. InDesign's documents have their icon |
 | 0362 | server | An app no longer hangs when another thread or process touches one of its windows at the moment it closes |
 | 0363 | win32u | An empty DDE command from another program no longer hangs the app that gets it |
+| 0364 | win32u | Windows inside other windows can be larger than 32767 pixels. Lightroom Classic's filmstrip ended there, on a 4K screen at about photo 278 of a folder, and later photos could only be reached in the grid |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 
