@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.5 - 2026-12-31
 
 - **Menus work with a tablet pen.** A menu opened with the pen could hang: nothing in it reacted, it didn't close, and the pointer
   was stuck to it. Touch screens use the same messages, so they should gain from it too; only a pen was tested (patch 0376).
