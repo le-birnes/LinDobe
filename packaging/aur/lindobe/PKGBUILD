@@ -55,6 +55,8 @@ build() {
   # a makepkg.conf with -march=native (CachyOS's default) put GFNI instructions into win32u.so and winex11.so in 0.5.5.
   CFLAGS="$(sed -E 's/-march=[^ ]+/-march=x86-64/; s/-mtune=[^ ]+/-mtune=generic/' <<<"$CFLAGS")"
   CXXFLAGS="$(sed -E 's/-march=[^ ]+/-march=x86-64/; s/-mtune=[^ ]+/-mtune=generic/' <<<"$CXXFLAGS")"
+  # A stack protector from makepkg.conf would come after Wine's own -fno-stack-protector and end threads for no reason (#278).
+  CFLAGS+=" -fno-stack-protector" CXXFLAGS+=" -fno-stack-protector"
   export CFLAGS CXXFLAGS
   cd "$srcdir/build"
   "../wine-${_winever}/configure" --prefix=/opt/lindobe/runtime --disable-tests \
