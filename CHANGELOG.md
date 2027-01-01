@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.6 - 2027-01-01
 
 - **Eyedroppers pick the color you click.** In Premiere Pro, the eyedroppers of Color Key and Ultra Key always picked black. Other
   programs that read colors from the screen gain from it too. Needs XWayland 23.1 or later (patch 0377).
