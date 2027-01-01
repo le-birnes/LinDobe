@@ -1,0 +1,174 @@
+winex11: reading the screen under XWayland gets the windows that are on it.
+
+A rootless XWayland server has nothing in its root window: the Wayland
+compositor puts the windows together. So GetPixel, BitBlt and the like on a
+screen DC returned black, and every color picker that reads the screen
+picked black: in Premiere Pro the eyedroppers of Color Key and Ultra Key.
+
+When the server has the "XWAYLAND" extension (23.1 and later), lay the
+mapped top-level windows over the image that was read, in their stacking
+order, with their bounding shape, per-pixel alpha and opacity. Native
+Wayland windows and the desktop background can't be had this way and stay
+black. Other X servers are left alone.
+
+Test: wine/tests/misc/screenread.c.
+
+--- a/dlls/winex11.drv/bitblt.c
++++ b/dlls/winex11.drv/bitblt.c
+@@ -31,6 +31,7 @@
+ #include <stdlib.h>
+ 
+ #include <X11/Xlib.h>
++#include <X11/Xatom.h>
+ #include <X11/Xresource.h>
+ #include <X11/Xutil.h>
+ #ifdef HAVE_X11_EXTENSIONS_SHAPE_H
+@@ -1309,6 +1310,138 @@
+     return ERROR_BAD_FORMAT;
+ }
+ 
++/* A rootless XWayland server has nothing in its root window: the windows are put together by the Wayland
++ * compositor, and reading the screen gives black. Its "XWAYLAND" extension tells it apart (since 23.1). */
++static BOOL is_xwayland(void)
++{
++    static int xwayland = -1;
++    int opcode, event, error;
++
++    if (xwayland == -1) xwayland = XQueryExtension( gdi_display, "XWAYLAND", &opcode, &event, &error );
++    return xwayland;
++}
++
++/* windows can go away, or shrink, while we look at them */
++static int window_gone_handler( Display *dpy, XErrorEvent *event, void *arg )
++{
++    return (event->error_code == BadWindow || event->error_code == BadDrawable || event->error_code == BadMatch);
++}
++
++/* put the part of a window that shows in rect (in root coordinates) over the image */
++static void blend_window_image( XImage *image, const RECT *rect, Window window, const XWindowAttributes *attr,
++                                const RECT *visible, UINT opacity )
++{
++    BOOL alpha = attr->depth == 32;
++    XRectangle full, *clip = &full;
++    XImage *src;
++    int i, x, y, count = 1, ordering;
++
++    src = XGetImage( gdi_display, window, visible->left - attr->x - attr->border_width,
++                     visible->top - attr->y - attr->border_width, visible->right - visible->left,
++                     visible->bottom - visible->top, AllPlanes, ZPixmap );
++    if (!src) return;
++
++    full.x = full.y = 0;
++    full.width = attr->width;
++    full.height = attr->height;
++#ifdef HAVE_LIBXSHAPE
++    if (!(clip = XShapeGetRectangles( gdi_display, window, ShapeBounding, &count, &ordering )) && count) clip = &full;
++#endif
++
++    if (src->bits_per_pixel == 32 && src->byte_order == image->byte_order) for (i = 0; i < count; i++)
++    {
++        RECT part;
++
++        SetRect( &part, clip[i].x, clip[i].y, clip[i].x + clip[i].width, clip[i].y + clip[i].height );
++        OffsetRect( &part, attr->x + attr->border_width, attr->y + attr->border_width );
++        if (!intersect_rect( &part, &part, visible )) continue;
++
++        for (y = part.top; y < part.bottom; y++)
++        {
++            const DWORD *s = (const DWORD *)(src->data + (y - visible->top) * src->bytes_per_line) + part.left - visible->left;
++            DWORD *d = (DWORD *)(image->data + (y - rect->top) * image->bytes_per_line) + part.left - rect->left;
++
++            if (!alpha && opacity == 255)
++            {
++                memcpy( d, s, (part.right - part.left) * sizeof(*d) );
++                continue;
++            }
++            for (x = part.left; x < part.right; x++, s++, d++)  /* the colors are premultiplied */
++            {
++                UINT keep = 255 - (alpha ? *s >> 24 : 255) * opacity / 255, shift, color = 0;
++
++                for (shift = 0; shift < 24; shift += 8)
++                {
++                    UINT val = (((*s >> shift) & 0xff) * opacity + ((*d >> shift) & 0xff) * keep + 127) / 255;
++                    color |= min( val, 255 ) << shift;
++                }
++                *d = color;
++            }
++        }
++    }
++
++    if (clip && clip != &full) XFree( clip );
++    XDestroyImage( src );
++}
++
++/***********************************************************************
++ *           add_windows_to_root_image
++ *
++ * Put the windows that the user sees into an image read from the root window of an XWayland server, so that
++ * programs reading the screen (color pickers, screen captures) get what is there. Only X11 windows can be had.
++ */
++static void add_windows_to_root_image( XImage *image, int left, int top )
++{
++    struct { Window window; XWindowAttributes attr; RECT visible; UINT opacity; } *found;
++    RECT rect = { left, top, left + image->width, top + image->height };
++    Window root, parent, *children = NULL;
++    UINT count = 0, used = 0;
++
++    if (image->bits_per_pixel != 32) return;
++
++    X11DRV_expect_error( gdi_display, window_gone_handler, NULL );
++    if (XQueryTree( gdi_display, root_window, &root, &parent, &children, &count ) && count &&
++        (found = malloc( count * sizeof(*found) )))
++    {
++        while (count--)  /* from the top, down to a window that hides everything below it */
++        {
++            XWindowAttributes *attr = &found[used].attr;
++            RECT *visible = &found[used].visible;
++            unsigned long items, left_over, *value = NULL;
++            int format, shaped = 0, clip_shaped, x, y;
++            UINT w, h;
++            Atom type;
++
++            if (!XGetWindowAttributes( gdi_display, children[count], attr )) continue;
++            if (attr->map_state != IsViewable || attr->class != InputOutput) continue;
++            SetRect( visible, 0, 0, attr->width, attr->height );
++            OffsetRect( visible, attr->x + attr->border_width, attr->y + attr->border_width );
++            if (!intersect_rect( visible, visible, &rect )) continue;
++
++            found[used].window = children[count];
++            found[used].opacity = 255;
++            if (!XGetWindowProperty( gdi_display, children[count], x11drv_atom(_NET_WM_WINDOW_OPACITY), 0, 1, False,
++                                     XA_CARDINAL, &type, &format, &items, &left_over, (unsigned char **)&value ))
++            {
++                if (type == XA_CARDINAL && format == 32 && items) found[used].opacity = (*value & 0xffffffff) >> 24;
++                if (value) XFree( value );
++            }
++            if (!found[used].opacity) continue;
++#ifdef HAVE_LIBXSHAPE
++            if (!XShapeQueryExtents( gdi_display, children[count], &shaped, &x, &y, &w, &h, &clip_shaped, &x, &y, &w, &h ))
++                shaped = 0;
++#endif
++            used++;
++            if (attr->depth != 32 && found[used - 1].opacity == 255 && !shaped && EqualRect( visible, &rect )) break;
++        }
++        while (used--)
++            blend_window_image( image, &rect, found[used].window, &found[used].attr, &found[used].visible, found[used].opacity );
++        free( found );
++    }
++    if (children) XFree( children );
++    if (X11DRV_check_error()) TRACE( "a window went away\n" );
++}
++
+ /***********************************************************************
+  *           X11DRV_GetImage
+  */
+@@ -1387,6 +1520,9 @@
+ 
+     if (!image) return ERROR_OUTOFMEMORY;
+ 
++    if (physdev->drawable == root_window && is_xwayland())
++        add_windows_to_root_image( image, physdev->dc_rect.left + x, physdev->dc_rect.top + y );
++
+     info->bmiHeader.biWidth     = width;
+     info->bmiHeader.biHeight    = -height;
+     info->bmiHeader.biSizeImage = height * image->bytes_per_line;

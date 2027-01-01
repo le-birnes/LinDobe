@@ -333,6 +333,8 @@ to WineHQ; help with that is very welcome.
 | 0374 | winex11 | The running input method is found when the desktop doesn't set `XMODIFIERS`, as KDE with Fcitx 5 on Wayland |
 | 0375 | winex11 | A window restored from the taskbar no longer minimises itself again right away (Lightroom on KDE). Contributed by a user |
 | 0376 | wineserver | Menus work with a pen (and should with a finger): they highlight, switch and close. They used to hang, and the pointer with them |
+| 0377 | winex11 | Reading the screen under XWayland gets the windows that are on it, not black: Premiere Pro's eyedroppers pick the right color |
+| 0378 | winex11 | Pictures from the graphics card are opaque in color-keyed windows: Premiere Pro's drop-down lists are no longer see-through |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

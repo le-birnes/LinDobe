@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Eyedroppers pick the color you click.** In Premiere Pro, the eyedroppers of Color Key and Ultra Key always picked black. Other
+  programs that read colors from the screen gain from it too. Needs XWayland 23.1 or later (patch 0377).
+- **Premiere Pro's drop-down lists are no longer see-through** (patch 0378).
+- **Flatpak: downloads by Adobe's 32-bit installers no longer hang** with "stack smashing detected" in the log. Found, explained and
+  given a test program by a user (#278).
+
 ## 0.9.5 - 2026-12-31
 
 - **Menus work with a tablet pen.** A menu opened with the pen could hang: nothing in it reacted, it didn't close, and the pointer
