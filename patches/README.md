@@ -844,3 +844,6 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   transparent windows, stacking order; a whole 2880x1800 screen in 47 ms, a pixel in 0.7 ms.
 - 0378 (2027-01-01): new; fixes a fault of 0263: Premiere's drop-down lists were see-through under a compositor, because the graphics
   card's pictures have 0 in their alpha channel. It's set after the copy now. Seen right: Blend Mode and Video Limiter's lists.
+- 0379 (2027-01-01): new; starting a program held up every thread of a large one (fork() copies its page tables): Premiere, which
+  starts a helper every 25 seconds, had a gap of about 0.15 s in the sound each time. vfork() now, everything prepared before.
+  Test: spawnstall.c (8 GB: 54 ms -> 0.1 ms).

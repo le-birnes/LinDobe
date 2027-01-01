@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **No more gaps in Premiere Pro's sound.** About twice in 25 seconds it stopped for 0.1 to 0.2 s, because starting a small helper
+  program held up the whole app. Other large apps no longer stall for a moment either when they start a program (patch 0379).
+
 ## 0.9.6 - 2027-01-01
 
 - **Eyedroppers pick the color you click.** In Premiere Pro, the eyedroppers of Color Key and Ultra Key always picked black. Other
