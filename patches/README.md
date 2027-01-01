@@ -838,3 +838,9 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
 - 0376 (2026-12-31): new; a filtered PeekMessage finds pointer messages (pen, touch). Without it Wine's menus never got rid of the
   first one: a menu opened with a pen stayed open, used a processor and kept the pointer of the whole desktop. Upstream has the
   same range list. tests/misc/penmenu.py: menus opened, highlighted, switched, chosen from and closed in Notepad and Photoshop.
+- 0377 (2027-01-01): new; programs that read the screen get what is on it under XWayland, not black. Found with Premiere's eyedroppers
+  (Color Key, Ultra Key), which picked black whatever was clicked; both key the clicked colour now. XWayland 23.1 or later; native
+  Wayland windows and the wallpaper stay black. Graphics=wayland isn't covered. tests/misc/screenread.c: overlap, regions, half
+  transparent windows, stacking order; a whole 2880x1800 screen in 47 ms, a pixel in 0.7 ms.
+- 0378 (2027-01-01): new; fixes a fault of 0263: Premiere's drop-down lists were see-through under a compositor, because the graphics
+  card's pictures have 0 in their alpha channel. It's set after the copy now. Seen right: Blend Mode and Video Limiter's lists.

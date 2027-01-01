@@ -105,6 +105,10 @@ modules:
   - name: wine                       # Wine 11.20 + LinDobe's patches (WoW64: no 32-bit runtime needed)
     buildsystem: simple
     build-options:
+      # Flatpak's own flags turn the stack protector on again, which Wine turns off for a reason: in a signal handler FS changes
+      # between the two looks at the canary, and the thread was ended for a "stack smashing" that never was (#278).
+      cflags: -fno-stack-protector
+      cxxflags: -fno-stack-protector
       env:
         CROSSCFLAGS: -O2 -pipe
         CROSSLDFLAGS: -Wl,-O1
