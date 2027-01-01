@@ -4,6 +4,8 @@
 
 - **No more gaps in Premiere Pro's sound.** About twice in 25 seconds it stopped for 0.1 to 0.2 s, because starting a small helper
   program held up the whole app. Other large apps no longer stall for a moment either when they start a program (patch 0379).
+- **Premiere Pro's panels recover when the graphics driver drops them.** Rarely, the timeline and the other panels stopped changing
+  while the app went on working. They come back by themselves now; other apps that draw with Direct2D can recover too (patch 0380).
 
 ## 0.9.6 - 2027-01-01
 
