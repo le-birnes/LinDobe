@@ -9,7 +9,7 @@ not be named, say so and you won't be.
 | who | what |
 |---|---|
 | [PhialsBasement](https://github.com/PhialsBasement) (Phiality) | The first patches: Adobe's installers under Wine (0001 to 0003). LinDobe started from this work |
-| [NickPittas](https://github.com/NickPittas) | After Effects fixes from AE4Linux (0060), the causes behind 0055 to 0057 and the pen's missing pressure (0075, #13), the Arch package's checksums (#8) |
+| [NickPittas](https://github.com/NickPittas) (Nick Pittas) | After Effects fixes from AE4Linux (0060), the causes behind 0055 to 0057 and the pen's missing pressure (0075, #13), the Arch package's checksums (#8) |
 | [switch87](https://github.com/switch87) (Gert Pellin) | Gentoo support, the launcher's icons, fonts and graphics levels, HDR white level (0058): #3 to #7 |
 | [nvb-uy](https://github.com/nvb-uy) | Rendering and speed of Photoshop on Wayland and NVIDIA (0063 to 0067, 0069, 0070, 0109 to 0124): #11, #12 |
 | [Cikappa2904](https://github.com/Cikappa2904) | Premiere: the timeline no longer hangs, less shader work (0083, 0084): #14 |
