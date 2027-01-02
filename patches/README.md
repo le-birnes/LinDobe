@@ -111,7 +111,7 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   after.
 - 0133 (2026-11-06): new (comctl32: hide a tracking tooltip when its tool is deleted). Photoshop and Illustrator
   delete a tracked tool before turning tracking off; 11.20 clears the tracked index on delete, so the later
-  TTM_TRACKACTIVATE FALSE no longer hid the tooltip and it stayed on screen (#29). Contributed in #31. Its
+  TTM_TRACKACTIVATE FALSE no longer hid the tooltip and it stayed on screen (#29). Contributed by martirale in #31. Its
   tests/tooltips/tracking-delete.c passes on Windows 11 (comctl32 5 and 6), fails on Wine before, passes after;
   Wine's tooltips conformance tests unchanged (1480).
 - patches-deps/dxvk-3.1.1-intel-device-information-counter.patch (2026-11-05): DXVK's d3d11 offers Intel's

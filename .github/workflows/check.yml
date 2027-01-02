@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }   # all commits, for the credits
+      - name: everybody is credited
+        run: python3 scripts/check-credits.py ${{ github.event_name == 'pull_request' && 'origin/main' || '' }}
       - run: sudo apt-get update && sudo apt-get install -y shellcheck python3-pil python3-gi gir1.2-glib-2.0 gir1.2-gtk-4.0 gir1.2-adw-1 xvfb desktop-file-utils shared-mime-info   # the runner's package list goes stale (404s)
       - run: shellcheck -S error bin/lindobe bin/env.sh scripts/*.sh tools/ae-mcp/setup.sh tools/mcp/mcp.sh
       - run: for f in tools/ae-mcp/*.mjs tools/mcp/*.mjs tools/mcp/adapters/*.mjs; do node --check "$f"; done

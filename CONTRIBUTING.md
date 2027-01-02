@@ -53,3 +53,6 @@ drop our own patch.
   must stay usable only with a legitimate subscription.
 - Be kind; see [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - By contributing you agree your contribution is licensed under LGPL-2.1-or-later.
+- Everybody gets credit. Your name goes into the commit, the change log and [CREDITS.md](CREDITS.md), also when your code
+  came in an issue and not as a pull request. A check stops a change that forgets it (`scripts/check-credits.py`). If you
+  would rather not be named, tell us.
