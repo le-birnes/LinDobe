@@ -144,7 +144,7 @@ submitted there. Which Windows functions Adobe's apps call, and what happens wit
 mapped in [docs/DLL-MAP.md](docs/DLL-MAP.md). What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 
 Thanks to [PhialsBasement](https://github.com/PhialsBasement), whose Adobe installer work for Wine started the
-first patches, and to NickPittas, switch87, nvb-uy, Cikappa2904 and everyone who has sent fixes, tests and reports.
+first patches, and to everyone who has sent fixes, tests and reports. They are all named in [CREDITS.md](CREDITS.md).
 
 ## License
 
