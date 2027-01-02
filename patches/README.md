@@ -849,3 +849,8 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   Test: spawnstall.c (8 GB: 54 ms -> 0.1 ms).
 - 0380 (2027-01-01): new; when the graphics driver lost Direct2D's device, EndDraw() kept saying S_OK and new targets got the dead
   device: Premiere's panels froze while it went on working. D2DERR_RECREATE_TARGET and a new device now. Test: targetlost.c.
+- 0381 (2027-01-01): new; Audition recorded only from the default input ("appears connected, but is not responding"): dsound's private
+  property left WaveDeviceId unset. It is winmm's number for the endpoint now. Names of absent devices in the registry no longer
+  grow by one "Microphone (" per start, and grown ones are repaired. Test: audiodev.c (dsound, list).
+- 0382 (2027-01-01): new; sound devices plugged in or removed while a program runs: winepulse watches the sound server, mmdevapi
+  notifies (also WM_DEVICECHANGE, in the same process), winmm renumbers. ALSA, OSS and CoreAudio don't watch yet. Test: audiodev.c (watch).
