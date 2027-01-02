@@ -1,0 +1,66 @@
+d2d1: Let a shared bitmap see what was just drawn to its source.
+
+With the multisampled targets of patch 0066, a drawing stays in the multisampled texture of its bitmap until somebody reads
+that bitmap. A bitmap made with CreateSharedBitmap() is another object on the same resource and knew nothing of this, so
+it showed the picture from before. Windows shows the new one, also before the source's EndDraw().
+
+The shared bitmap keeps its source now, and resolves it before it is read or drawn to.
+
+Audition draws the mask of its Spot Healing Brush this way: a compatible render target, a stroke, a shared bitmap, DrawBitmap
+on a WIC target. The mask was empty, so the brush said "Auto Heal" and changed nothing.
+
+Test: tests/misc/d2dshared.c
+--- a/dlls/d2d1/bitmap.c
++++ b/dlls/d2d1/bitmap.c
+@@ -101,6 +101,8 @@
+             ID3D11ShaderResourceView_Release(bitmap->msaa_load_srv);
+         if (bitmap->msaa_load_texture)
+             ID3D11Texture2D_Release(bitmap->msaa_load_texture);
++        if (bitmap->msaa_source)
++            ID2D1Bitmap1_Release(&bitmap->msaa_source->ID2D1Bitmap1_iface);
+         ID3D11Resource_Release(bitmap->resource);
+         ID2D1Factory_Release(bitmap->factory);
+         free(bitmap);
+@@ -166,6 +168,8 @@
+     ID3D11Device *device;
+ 
+     d2d_factory_lock(bitmap->factory);
++    if (bitmap->msaa_source)
++        d2d_bitmap_msaa_resolve(bitmap->msaa_source);
+     if (bitmap->msaa_state != D2D_MSAA_DIRTY)
+     {
+         d2d_factory_unlock(bitmap->factory);
+@@ -657,6 +661,8 @@
+         }
+ 
+         d2d_bitmap_init(*bitmap, context, src_impl->resource, src_impl->pixel_size, desc);
++        (*bitmap)->msaa_source = src_impl;
++        ID2D1Bitmap1_AddRef(&src_impl->ID2D1Bitmap1_iface);
+         TRACE("Created bitmap %p.\n", *bitmap);
+ 
+     failed:
+--- a/dlls/d2d1/d2d1_private.h
++++ b/dlls/d2d1/d2d1_private.h
+@@ -472,6 +472,8 @@
+     ID3D11Texture2D *msaa_load_texture;
+     ID3D11ShaderResourceView *msaa_load_srv;
+     unsigned int msaa_state;
++    /* The bitmap this one shares its resource with. What was drawn to it may still be in its multisampled texture. */
++    struct d2d_bitmap *msaa_source;
+ };
+ 
+ enum d2d_msaa_state
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -305,6 +305,11 @@
+     struct d2d_bitmap *bitmap = context->target.bitmap;
+ 
+     *msaa = FALSE;
++    if (bitmap->msaa_source && bitmap->msaa_source->msaa_state == D2D_MSAA_DIRTY)
++    {
++        d2d_bitmap_msaa_resolve(bitmap);
++        d2d_bitmap_msaa_invalidate(bitmap);
++    }
+     if (bitmap->msaa_state == D2D_MSAA_NONE && FAILED(d2d_bitmap_create_msaa(context, bitmap)))
+         bitmap->msaa_state = D2D_MSAA_UNSUPPORTED;
+     if (bitmap->msaa_state == D2D_MSAA_UNSUPPORTED)
