@@ -1,4 +1,4 @@
-From: Randy Northrup <randy@neodesk.dev>
+From: Randy Northrup <122551425+RandyNorthrup@users.noreply.github.com>
 Subject: [PATCH] winhttp: decompression keeps unread data, honours the gzip/deflate flags and drops Content-Encoding.
 
 - gzip_fill_buffer appended decompressed data at offset 0 even when the buffer still held unread data, which
@@ -13,7 +13,7 @@ LinDobe #164; rebased onto LinDobe's 0039 (raw header removal uses remove_raw_he
 Tested (laptop): tests/winhttp/gzipread.c fetches gzip-served files (26153 and 169272 bytes) in 100-byte, 65536-byte and
 100-then-65536-byte reads: body identical to curl --compressed before and after (0039); Content-Encoding no longer in the raw headers or WinHttpQueryHeaders.
 
-Signed-off-by: Randy Northrup <randy@neodesk.dev>
+Signed-off-by: Randy Northrup <122551425+RandyNorthrup@users.noreply.github.com>
 ---
 --- a/dlls/winhttp/request.c
 +++ b/dlls/winhttp/request.c
