@@ -1,0 +1,130 @@
+dsound, mmdevapi: Give the right wave device number for each device, and keep the names as they are.
+
+Audition records from any input but the default one: "The default input device appears connected, but is not
+responding". It lists the devices with DirectSoundCaptureEnumerate() and asks the private property set for the winmm
+number of each. The DESCRIPTION_W property left WaveDeviceId unset and the ENUMERATE ones counted in an order of their
+own, so Audition found one usable device and marked the others "(Not working)". The same goes for outputs. Ask winmm for
+the number of the endpoint now, and fill in the data flow too. Audition then also shows full names instead of ones cut at
+31 letters, and the two inputs of a card as two.
+
+Also, the name of a device that is not plugged in is read from the registry as "Microphone (X)" and was stored as
+"Microphone (Microphone (X))", one level more at every start. Take the wrapping off first; this repairs existing names.
+
+Test: wine/tests/misc/audiodev.c (audiodev dsound, audiodev list)
+--- a/dlls/dsound/propset.c
++++ b/dlls/dsound/propset.c
+@@ -187,6 +187,29 @@
+     return hr;
+ }
+ 
++/* The number winmm gives to the endpoint with this id. Applications open the device with it. */
++static ULONG get_wave_device_id(EDataFlow flow, const WCHAR *endpoint_id)
++{
++    UINT i, count = flow == eRender ? waveOutGetNumDevs() : waveInGetNumDevs();
++
++    for (i = 0; i < count; i++)
++    {
++        WCHAR id[128];
++        MMRESULT res;
++
++        if (flow == eRender)
++            res = waveOutMessage((HWAVEOUT)(UINT_PTR)i, DRV_QUERYFUNCTIONINSTANCEID, (DWORD_PTR)id, sizeof(id));
++        else
++            res = waveInMessage((HWAVEIN)(UINT_PTR)i, DRV_QUERYFUNCTIONINSTANCEID, (DWORD_PTR)id, sizeof(id));
++
++        if (!res && !wcsicmp(id, endpoint_id))
++            return i;
++    }
++
++    WARN("No wave device for %s\n", debugstr_w(endpoint_id));
++    return WAVE_MAPPER;
++}
++
+ static HRESULT DSPROPERTY_DescriptionW(
+     LPVOID pPropData,
+     ULONG cbPropData,
+@@ -198,6 +221,7 @@
+     IPropertyStore *ps;
+     PROPVARIANT pv;
+     HRESULT hr;
++    EDataFlow flow = eRender;
+     WCHAR *id;
+ 
+     TRACE("pPropData=%p,cbPropData=%ld,pcbReturned=%p)\n",
+@@ -227,6 +251,7 @@
+ 
+     hr = get_mmdevice(eRender, &dev_guid, &mmdevice);
+     if(FAILED(hr)){
++        flow = eCapture;
+         hr = get_mmdevice(eCapture, &dev_guid, &mmdevice);
+         if(FAILED(hr))
+             return hr;
+@@ -251,9 +276,11 @@
+     ppd->Description = wcsdup(pv.pwszVal);
+     hr = IMMDevice_GetId(mmdevice, &id);
+     ppd->Module = wcsdup(id);
++    ppd->WaveDeviceId = get_wave_device_id(flow, id);
+     CoTaskMemFree(id);
+     ppd->Interface = wcsdup(wInterface);
+     ppd->Type = DIRECTSOUNDDEVICE_TYPE_WDM;
++    ppd->DataFlow = flow == eRender ? DIRECTSOUNDDEVICE_DATAFLOW_RENDER : DIRECTSOUNDDEVICE_DATAFLOW_CAPTURE;
+ 
+     PropVariantClear(&pv);
+     IPropertyStore_Release(ps);
+@@ -271,7 +298,6 @@
+ {
+     DSPROPERTY_DIRECTSOUNDDEVICE_ENUMERATE_W_DATA *pd;
+     EDataFlow flow;
+-    unsigned int id;
+ };
+ 
+ static BOOL CALLBACK enum_callback(GUID *guid, const WCHAR *desc, const WCHAR *module, void *user)
+@@ -297,7 +323,7 @@
+     data.Module = malloc(len * sizeof(WCHAR));
+     memcpy(data.Module, module, len * sizeof(WCHAR));
+     data.Interface = wInterface;
+-    data.WaveDeviceId = ctx->id++;
++    data.WaveDeviceId = get_wave_device_id(ctx->flow, module);
+ 
+     ret = ctx->pd->Callback(&data, ctx->pd->Context);
+ 
+@@ -332,7 +358,6 @@
+     if (hr == S_OK)
+     {
+         ctx.flow = eCapture;
+-        ctx.id = 0;
+         hr = enumerate_mmdevices(eCapture, DSOUND_capture_guids, enum_callback, &ctx);
+     }
+ 
+--- a/dlls/mmdevapi/devenum.c
++++ b/dlls/mmdevapi/devenum.c
+@@ -575,6 +575,21 @@
+     return cur;
+ }
+ 
++/* FriendlyName is stored as "Microphone (name)", see MMDevice_Create(). Gives back the plain name.
++ * Older versions wrapped it once more at every start while the device was away, hence the loop. */
++static void unwrap_friendly_name(WCHAR *name, EDataFlow flow)
++{
++    const WCHAR *prefix = flow == eCapture ? L"Microphone (" : L"Speakers (";
++    size_t prefix_len = wcslen(prefix), len = wcslen(name);
++
++    while (len > prefix_len + 1 && !wcsncmp(name, prefix, prefix_len) && name[len - 1] == ')')
++    {
++        len -= prefix_len + 1;
++        memmove(name, name + prefix_len, len * sizeof(WCHAR));
++        name[len] = 0;
++    }
++}
++
+ HRESULT load_devices_from_reg(void)
+ {
+     DWORD i = 0;
+@@ -625,6 +640,7 @@
+             && SUCCEEDED(MMDevice_GetPropValue(&guid, curflow, (const PROPERTYKEY*)&DEVPKEY_Device_FriendlyName, &pv))
+             && pv.vt == VT_LPWSTR)
+         {
++            unwrap_friendly_name(pv.pwszVal, curflow);
+             MMDevice_Create(pv.pwszVal, &guid, curflow,
+                     DEVICE_STATE_NOTPRESENT, FALSE);
+             CoTaskMemFree(pv.pwszVal);

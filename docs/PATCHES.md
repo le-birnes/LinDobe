@@ -337,6 +337,8 @@ to WineHQ; help with that is very welcome.
 | 0378 | winex11 | Pictures from the graphics card are opaque in color-keyed windows: Premiere Pro's drop-down lists are no longer see-through |
 | 0379 | ntdll | Starting a program no longer stalls a large one: no more gaps in Premiere Pro's sound |
 | 0380 | d2d1 | When the graphics driver loses the device, apps are told and get a new one: Premiere Pro's panels no longer stay frozen |
+| 0381 | dsound, mmdevapi | Each sound device gets its right number and keeps its name: Audition records from inputs other than the default one |
+| 0382 | mmdevapi, winmm, winepulse, sechost | Sound devices plugged in or removed while an app runs are noticed |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

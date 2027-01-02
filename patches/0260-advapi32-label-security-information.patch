@@ -1,4 +1,4 @@
-From: Randy Northrup <randy@neodesk.dev>
+From: Randy Northrup <122551425+RandyNorthrup@users.noreply.github.com>
 Subject: [PATCH] advapi32: handle LABEL_SECURITY_INFORMATION in the security info functions.
 
 The integrity label lives in the SACL: Get/GetNamedSecurityInfo need a SACL pointer for it and read it with
@@ -9,7 +9,7 @@ Shared by its author in LinDobe #164 (github.com/le-birnes/LinDobe/issues/164) f
 (github.com/Nico-LaFoucate/neutron-wine/pull/9, patch c68-adv, LGPL-2.1+, Signed-off-by: Randy Northrup); applies
 unchanged to LinDobe's Wine 11.20 tree.
 
-Signed-off-by: Randy Northrup <randy@neodesk.dev>
+Signed-off-by: Randy Northrup <122551425+RandyNorthrup@users.noreply.github.com>
 ---
 diff --git a/dlls/advapi32/security.c b/dlls/advapi32/security.c
 index b6f91af..8a0115b 100644

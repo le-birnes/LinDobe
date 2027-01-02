@@ -1,4 +1,4 @@
-From: Randy Northrup <randy@neodesk.dev>
+From: Randy Northrup <122551425+RandyNorthrup@users.noreply.github.com>
 Subject: [PATCH] taskschd: time and boot triggers, IPrincipal properties.
 
 ITriggerCollection::Create makes TASK_TRIGGER_TIME and TASK_TRIGGER_BOOT triggers (ITimeTrigger, IBootTrigger);
@@ -12,7 +12,7 @@ Shared by its author in LinDobe #164 (github.com/le-birnes/LinDobe/issues/164) f
 (github.com/Nico-LaFoucate/neutron-wine/pull/9, patch c67-tsk, LGPL-2.1+, Signed-off-by: Randy Northrup); applies
 unchanged to LinDobe's Wine 11.20 tree.
 
-Signed-off-by: Randy Northrup <randy@neodesk.dev>
+Signed-off-by: Randy Northrup <122551425+RandyNorthrup@users.noreply.github.com>
 ---
 diff --git a/dlls/taskschd/task.c b/dlls/taskschd/task.c
 index 7525a52..ce4b9c7 100644

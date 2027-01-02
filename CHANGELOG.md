@@ -6,6 +6,11 @@
   program held up the whole app. Other large apps no longer stall for a moment either when they start a program (patch 0379).
 - **Premiere Pro's panels recover when the graphics driver drops them.** Rarely, the timeline and the other panels stopped changing
   while the app went on working. They come back by themselves now; other apps that draw with Direct2D can recover too (patch 0380).
+- **Audition records from the input you choose.** Only the default input worked; any other one, a USB audio interface for instance,
+  gave "The default input device appears connected, but is not responding". Inputs and outputs also show their full names now, and
+  an interface with two inputs shows both (patch 0381).
+- **Sound devices you plug in appear right away.** Audition and other apps listed them only once, at their start. Plug in an
+  interface or a headset while the app runs and it is there; pull it out and the app knows. With PipeWire or PulseAudio (patch 0382).
 
 ## 0.9.6 - 2027-01-01
 
