@@ -339,6 +339,7 @@ to WineHQ; help with that is very welcome.
 | 0380 | d2d1 | When the graphics driver loses the device, apps are told and get a new one: Premiere Pro's panels no longer stay frozen |
 | 0381 | dsound, mmdevapi | Each sound device gets its right number and keeps its name: Audition records from inputs other than the default one |
 | 0382 | mmdevapi, winmm, winepulse, sechost | Sound devices plugged in or removed while an app runs are noticed |
+| 0383 | d2d1 | A shared bitmap shows what was just drawn to its source (Audition's Spot Healing Brush) |
 
 DXVK (patches-deps): `dxvk-3.1.1-lock-allocator-for-imports.patch` backports upstream DXVK 0847af33b7, locking the allocator for imported and sparse allocations; Audition's effect dialogs no longer freeze (207 of 207 in one session).
 

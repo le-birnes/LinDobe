@@ -11,6 +11,9 @@
   an interface with two inputs shows both (patch 0381).
 - **Sound devices you plug in appear right away.** Audition and other apps listed them only once, at their start. Plug in an
   interface or a headset while the app runs and it is there; pull it out and the app knows. With PipeWire or PulseAudio (patch 0382).
+- **Audition's Spot Healing Brush heals.** It said "Auto Heal" but changed nothing (patch 0383).
+- **Everybody is named.** [CREDITS.md](CREDITS.md) lists the people whose code, tests and reports are in LinDobe, and this change log
+  says who contributed what. A check makes sure nobody is left out again.
 
 ## 0.9.6 - 2027-01-01
 

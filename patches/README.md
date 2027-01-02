@@ -854,3 +854,5 @@ All other 84 patches are byte-identical copies of wine/patches (some apply at a 
   grow by one "Microphone (" per start, and grown ones are repaired. Test: audiodev.c (dsound, list).
 - 0382 (2027-01-01): new; sound devices plugged in or removed while a program runs: winepulse watches the sound server, mmdevapi
   notifies (also WM_DEVICECHANGE, in the same process), winmm renumbers. ALSA, OSS and CoreAudio don't watch yet. Test: audiodev.c (watch).
+- 0383 (2027-01-02): new; 0066 kept new drawings from bitmaps made with CreateSharedBitmap() until the source's EndDraw(). Audition's Spot
+  Healing Brush got an empty mask and changed nothing. Test: d2dshared.c.
